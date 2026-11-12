@@ -52,6 +52,7 @@ type Ctx = Data & {
   submit: (milestoneId: string, input: { file: File; note?: string }) => Promise<void>;
   resolveFeedback: (id: string) => Promise<void>;
   replyFeedback: (id: string, text: string) => Promise<void>;
+  deleteReply: (feedbackId: string, replyId: string) => Promise<void>;
   // lead-only (the server enforces this too)
   updateProject: (input: ProjectInput) => Promise<void>;
   createMilestone: (input: MilestoneInput) => Promise<void>;
@@ -143,6 +144,12 @@ export function ProjectStoreProvider({ children }: { children: ReactNode }) {
     await refresh();
   };
 
+  // throws on failure so the UI can show the error; refresh() on success removes the reply from the list
+  const deleteReply: Ctx["deleteReply"] = async (feedbackId, replyId) => {
+    await api(`/api/feedback/${feedbackId}/replies/${replyId}`, "DELETE");
+    await refresh();
+  };
+
   const updateProject: Ctx["updateProject"] = async (input) => {
     await api("/api/projects/mine", "PATCH", input);
     await refresh();
@@ -167,7 +174,7 @@ export function ProjectStoreProvider({ children }: { children: ReactNode }) {
     <Store.Provider
       value={{
         ...data, loading, refresh, toggleTask, markFeedbackRead,
-        submissionsFor, feedbackFor, milestoneOf, submit, resolveFeedback, replyFeedback,
+        submissionsFor, feedbackFor, milestoneOf, submit, resolveFeedback, replyFeedback, deleteReply,
         updateProject, createMilestone, updateMilestone, deleteMilestone,
       }}
     >
@@ -181,4 +188,3 @@ export function useProjectStore() {
   if (!ctx) throw new Error("useProjectStore must be used inside ProjectStoreProvider");
   return ctx;
 }
-

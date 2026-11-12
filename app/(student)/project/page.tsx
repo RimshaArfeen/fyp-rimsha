@@ -1,3 +1,5 @@
+
+//app/%28student%29/project/page.tsx
 "use client";
 
 import { Suspense, useState } from "react";

@@ -1,3 +1,4 @@
+//components/student/CountUp.tsx
 "use client";
 
 import { useEffect, useRef, useState } from "react";

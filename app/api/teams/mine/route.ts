@@ -1,7 +1,7 @@
 // app/api/teams/mine/route.ts
 import { NextResponse } from "next/server";
 import { prisma } from "../../../../lib/prisma";
-import { requireUser } from "../../../../lib/api";
+import { requireUser, HttpError } from "../../../../lib/api";
 
 const none = {
   team: null,
@@ -36,7 +36,6 @@ export async function GET() {
             orderBy: { joinedAt: "asc" },
           },
           project: { include: { supervisor: { select: { name: true } } } },
-          // tasks belong in the QUERY include, not in the response object
           tasks: {
             include: { assignedTo: { select: { id: true, name: true } } },
             orderBy: { createdAt: "desc" },
@@ -48,6 +47,7 @@ export async function GET() {
         include: { requester: { select: { id: true, name: true, skills: true } } },
         orderBy: { createdAt: "asc" },
       }),
+      // expired invites stay "pending" in the DB, so the lead can see and clear them
       prisma.invite.findMany({
         where: { teamId: m.teamId, status: "pending" },
         orderBy: { createdAt: "desc" },
@@ -60,6 +60,16 @@ export async function GET() {
     const progress = team.tasks.length
       ? Math.round((doneCount / team.tasks.length) * 100)
       : 0;
+
+    // server decides "expired" so the browser clock can't disagree
+    const now = Date.now();
+    const inviteList = invites.map((i) => ({
+      id: i.id,
+      who: i.who,
+      createdAt: i.createdAt.toISOString(),
+      expiresAt: i.expiresAt ? i.expiresAt.toISOString() : null,
+      expired: !!i.expiresAt && i.expiresAt.getTime() < now,
+    }));
 
     return NextResponse.json({
       team: {
@@ -90,13 +100,7 @@ export async function GET() {
             createdAt: r.createdAt.toISOString(),
           }))
         : [],
-      invites: isLead
-        ? invites.map((i) => ({
-            id: i.id,
-            who: i.who,
-            createdAt: i.createdAt.toISOString(),
-          }))
-        : [],
+      invites: isLead ? inviteList : [],
       tasks: team.tasks.map((t) => ({
         id: t.id,
         title: t.title,
@@ -105,7 +109,10 @@ export async function GET() {
         assignedToId: t.assignedToId,
         assignedToName: t.assignedTo?.name ?? null,
       })),
-      stats: { joinRequests: requests.length, invites: invites.length },
+      stats: {
+        joinRequests: requests.length,
+        invites: inviteList.filter((i) => !i.expired).length,
+      },
       project: team.project
         ? {
             id: team.project.id,
@@ -118,6 +125,7 @@ export async function GET() {
         : null,
     });
   } catch (e) {
+    if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
     console.error("GET /api/teams/mine failed:", e);
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }

@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "../../../../../../lib/prisma";
-import { requireUser } from "../../ ../../../../lib/api";
+import { requireUser } from "../../../../../../lib/api";
 
 export async function GET() {
-  const { user, error } = await requireUser("student");
-  if (error) return error;
+  const user = await requireUser("student");
   const invites = await prisma.invite.findMany({
     where: { inviteeId: user.id, status: "pending" },
     include: { team: { select: { id: true, name: true, lead: { select: { name: true } } } } },

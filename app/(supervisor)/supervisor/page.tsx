@@ -11,6 +11,8 @@ import Badge from "../../../components/project-dashboard/ui/Badge";
 import CountUp from "../../../components/student/CountUp";
 import Loader from "../../../components/Loader";
 import { useSupervisorStore, type Sub, type LiveMilestone } from "../../../lib/supervisor-store";
+import Link from "next/link";
+
 
 const label = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -161,6 +163,31 @@ export default function SupervisorPage() {
         </div>
       )}
 
+
+      {/* My projects */}
+      {projects.length > 0 && (
+        <section className="fade-up card-surface p-5">
+          <h2 className="font-semibold mb-3">My projects ({projects.length})</h2>
+          <ul className="grid sm:grid-cols-2 gap-3">
+            {projects.map((p) => (
+              <li key={p.id} className="pop lift rounded-xl border border-border p-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-medium truncate">{p.title}</p>
+                  <p className="text-xs text-muted-foreground truncate">{p.teamName}</p>
+                </div>
+                <Link
+                  href={`/supervisor/projects/${p.id}`}
+                  className="shrink-0 px-3 py-1.5 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium hover:scale-105 transition"
+                >
+                  Open dashboard
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map(({ label, value, suffix, icon: Icon }, i) => (

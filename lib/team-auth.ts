@@ -1,14 +1,13 @@
 
 import { NextResponse } from "next/server";
 import { prisma } from "./prisma";
-import { requireUser } from "./api-auth";
+import { requireUser } from "./api";
 
 const deny = (msg: string, status: number) =>
   ({ error: NextResponse.json({ error: msg }, { status }), user: null, teamId: null, role: null }) as const;
 
 export async function requireMember() {
-  const { user, error } = await requireUser("student");
-  if (error) return { error, user: null, teamId: null, role: null } as const;
+  const user = await requireUser("student");
 
   const m = await prisma.teamMember.findUnique({
     where: { userId: user.id },

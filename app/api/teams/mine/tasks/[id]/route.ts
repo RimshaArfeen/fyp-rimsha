@@ -10,7 +10,7 @@ const Body = z.object({ status: z.enum(["pending", "done"]) });
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { user, teamId, role, error } = await requireMember();
-  if (error) return error;
+   
   const p = Body.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: "Invalid status" }, { status: 400 });
 

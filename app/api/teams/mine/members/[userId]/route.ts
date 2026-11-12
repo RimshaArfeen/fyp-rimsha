@@ -8,7 +8,7 @@ import { errorResponse } from "../../../../../../lib/team-service";
 export async function DELETE(_: Request, { params }: { params: Promise<{ userId: string }> }) {
   const { userId } = await params;
   const { user, teamId, error } = await requireLead();
-  if (error) return error;
+   
   if (userId === user.id) return NextResponse.json({ error: "The lead can't be removed" }, { status: 400 });
 
   const target = await prisma.teamMember.findUnique({ where: { userId } });

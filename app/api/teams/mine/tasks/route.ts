@@ -14,7 +14,7 @@ const Body = z.object({
 
 export async function POST(req: Request) {
   const { teamId, error } = await requireLead();
-  if (error) return error;
+   
   const p = Body.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: "Write the task first" }, { status: 400 });
   const { title, assignedToId, due } = p.data;

@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "../../../../../lib/prisma";
-import { requireUser } from "../ ../../../../lib/api";
+import { requireUser } from "../../../../../lib/api";
 import { isObjectId } from "../../../../../lib/ids";
 
 const Body = z.object({
@@ -18,8 +18,7 @@ export async function POST(
   try {
     const { id } = await params;
 
-    const { user, error } = await requireUser("student");
-    if (error) return error;
+    const user = await requireUser("student");
 
     if (!isObjectId(id)) {
       return NextResponse.json({ error: "Team not found" }, { status: 404 });
@@ -78,8 +77,7 @@ export async function DELETE(
   try {
     const { id } = await params;
 
-    const { user, error } = await requireUser("student");
-    if (error) return error;
+    const user = await requireUser("student");
 
     if (!isObjectId(id)) {
       return NextResponse.json({ error: "Request not found" }, { status: 404 });

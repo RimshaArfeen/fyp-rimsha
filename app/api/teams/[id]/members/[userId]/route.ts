@@ -2,7 +2,7 @@
 //app/api/teams/%5Bid%5D/members/%5BuserId%5D/route.ts
 import { NextResponse } from "next/server";
 import { prisma } from "../../../../../../lib/prisma";
-import { requireUser } from "../../ ../../../../lib/api";
+import { requireUser } from "../../../../../../lib/api";
 import { isObjectId } from "../../../../../../lib/ids";
 
 export async function DELETE(
@@ -11,8 +11,7 @@ export async function DELETE(
 ) {
   const { id, userId } = await params;
 
-  const { user, error } = await requireUser("student");
-  if (error) return error;
+  const user = await requireUser("student");
 
   if (!isObjectId(id) || !isObjectId(userId)) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });

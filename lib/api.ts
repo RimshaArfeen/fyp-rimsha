@@ -10,12 +10,16 @@ export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-export function handle(fn: () => Promise<Response>) {
-  return fn().catch((e) => {
-    if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
+export async function handle(fn: () => Promise<Response>): Promise<Response> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof HttpError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
     console.error(e);
     return NextResponse.json({ error: "Server error" }, { status: 500 });
-  });
+  }
 }
 
 export type Role = "student" | "teacher";

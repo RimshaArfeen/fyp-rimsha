@@ -10,7 +10,7 @@ import InviteDialog from "../../../components/project-dashboard/InviteDialog";
 
 type Member = { id: string; name: string; email: string; skills: string[]; isLead: boolean };
 type JoinReq = { id: string; userId: string; name: string; skills: string[]; message: string | null };
-type InviteT = { id: string; who: string };
+type InviteT = { id: string; who: string; expiresAt: string | null; expired: boolean };
 type TaskT = { id: string; title: string; status: string; assignedToId: string | null; assignedToName: string | null };
 type Data = {
   team: { id: string; name: string; description: string; maxSize: number; skills: string[] } | null;
@@ -26,6 +26,20 @@ type Supervisor = { id: string; name: string; department: string | null };
 
 const inputCls =
   "w-full px-4 py-2.5 border border-border rounded-lg bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring";
+
+/** "Expired 5 Nov" / "Expires in 3 days" / "Expires in 6h" / "No expiry" */
+function expiryLabel(inv: InviteT): string {
+  if (!inv.expiresAt) return "No expiry";
+  const at = new Date(inv.expiresAt);
+  if (inv.expired) {
+    return `Expired ${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+  }
+  const ms = at.getTime() - Date.now();
+  const hours = Math.max(1, Math.floor(ms / 3_600_000));
+  if (hours < 24) return `Expires in ${hours}h`;
+  const days = Math.floor(hours / 24);
+  return `Expires in ${days} day${days === 1 ? "" : "s"}`;
+}
 
 export default function MyTeamPage() {
   const router = useRouter();
@@ -94,6 +108,7 @@ export default function MyTeamPage() {
   const isLead = data.isLead;
   const { team, members, joinRequests: requests, invites, tasks, project } = data;
   const spots = team.maxSize - members.length;
+  const activeInvites = invites.filter((i) => !i.expired).length;
 
   const accept = (r: JoinReq) =>
     run(`req-${r.id}`, () => api(`/api/teams/mine/requests/${r.id}`, "PATCH", { action: "accept" }), `${r.name} joined your team`);
@@ -106,8 +121,12 @@ export default function MyTeamPage() {
     run(`rm-${m.id}`, () => api(`/api/teams/mine/members/${m.id}`, "DELETE"), `${m.name} removed from the team`);
   };
 
-  const cancelInvite = (id: string) =>
-    run(`inv-${id}`, () => api(`/api/teams/mine/invites/${id}`, "DELETE"), "Invite cancelled");
+  const cancelInvite = (i: InviteT) =>
+    run(
+      `inv-${i.id}`,
+      () => api(`/api/teams/mine/invites/${i.id}`, "DELETE"),
+      i.expired ? "Expired invite removed" : "Invite cancelled"
+    );
 
   const assignTask = () => {
     const title = taskTitle.trim();
@@ -151,7 +170,7 @@ export default function MyTeamPage() {
     { label: "Members", value: `${members.length}/${team.maxSize}`, icon: Users },
     { label: "Open spots", value: String(spots), icon: UserPlus },
     { label: "Join requests", value: String(data.stats.joinRequests), icon: Clock },
-    { label: "Invites sent", value: String(data.stats.invites), icon: Send },
+    { label: "Invites sent", value: String(activeInvites), icon: Send },
   ];
 
   return (
@@ -353,14 +372,29 @@ export default function MyTeamPage() {
                 {invites.length === 0 && <p className="text-sm text-muted-foreground">No pending invitations.</p>}
                 <ul className="flex flex-col gap-2">
                   {invites.map((i) => (
-                    <li key={i.id} className="pop flex items-center justify-between gap-2 text-sm bg-muted rounded-lg px-3 py-2">
-                      <span className="truncate">{i.who}</span>
+                    <li
+                      key={i.id}
+                      className={`pop flex items-center justify-between gap-2 text-sm rounded-lg px-3 py-2 ${i.expired ? "bg-red-50 dark:bg-red-950/30" : "bg-muted"}`}
+                    >
+                      <div className="min-w-0">
+                        <p className={`truncate ${i.expired ? "line-through opacity-70" : ""}`}>{i.who}</p>
+                        <p className={`text-xs ${i.expired ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>
+                          {expiryLabel(i)}
+                        </p>
+                      </div>
                       <span className="flex items-center gap-2 shrink-0">
-                        <span className="badge-pending">Pending</span>
+                        {i.expired ? (
+                          <span className="text-xs px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
+                            Expired
+                          </span>
+                        ) : (
+                          <span className="badge-pending">Pending</span>
+                        )}
                         <button
-                          onClick={() => cancelInvite(i.id)}
+                          onClick={() => cancelInvite(i)}
                           disabled={busy === `inv-${i.id}`}
-                          aria-label="Cancel invite"
+                          aria-label={i.expired ? "Remove expired invite" : "Cancel invite"}
+                          title={i.expired ? "Remove expired invite" : "Cancel invite"}
                           className="text-muted-foreground hover:text-foreground disabled:opacity-50"
                         >
                           <X className="w-4 h-4" />

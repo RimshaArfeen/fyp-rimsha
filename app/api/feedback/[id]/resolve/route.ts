@@ -1,4 +1,5 @@
 
+//app/api/feedback/[id]/resolve/route.ts
 import { NextResponse } from "next/server";
 import { prisma } from "../../../../../lib/prisma";
 import { handle, requireUser, requireFeedbackAccess } from "../../../../../lib/api";

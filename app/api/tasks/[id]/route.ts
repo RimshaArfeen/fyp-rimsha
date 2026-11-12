@@ -2,8 +2,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "../../../../lib/prisma";
-import { requireUser } from " ../../../lib/api";
 import { getMembership } from "../../../../lib/membership";
+import {requireUser} from "../../../../lib/api";
 
 const Body = z.object({
   status: z.enum(["pending", "done", "revision"]),

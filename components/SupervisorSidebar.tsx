@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { LayoutDashboard, Flag, GraduationCap } from "lucide-react";
+import { LayoutDashboard, Flag, GraduationCap, User } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 
 const row = "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors";
@@ -42,6 +42,12 @@ export default function SupervisorSidebar() {
           label="Milestones"
           icon={Flag}
           active={pathname.startsWith("/supervisor/milestones")}
+        />
+        <NavLink
+          href="/supervisor/profile"
+          label="Profile"
+          icon={User}
+          active={pathname.startsWith("/supervisor/profile")}
         />
       </nav>
 

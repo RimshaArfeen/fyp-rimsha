@@ -1,7 +1,7 @@
 
 import { NextResponse } from "next/server";
 import { prisma } from "../../../../../../lib/prisma";
-import { requireUser } from "../../ ../../../../lib/api";
+import { requireUser } from "../../../../../../lib/api";
 import { isObjectId } from "../../../../../../lib/ids";
 
 export async function DELETE(
@@ -11,8 +11,9 @@ export async function DELETE(
   try {
     const { id } = await params;
 
-    const { user, error } = await requireUser("student");
-    if (error) return error;
+    const user = await requireUser("student");
+
+     
 
     if (!isObjectId(id)) return NextResponse.json({ error: "Invite not found" }, { status: 404 });
 

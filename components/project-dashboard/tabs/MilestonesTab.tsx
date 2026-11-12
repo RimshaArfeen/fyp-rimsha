@@ -12,6 +12,7 @@ import Badge from "../ui/Badge";
 import { projectTabHref } from "../../../lib/project-tabs";
 import { useProjectStore, type ProjectInfo, type Milestone } from "../../../lib/project-store";
 import MilestoneFormDialog from "../MilestoneFormDialog";
+import { Hourglass, FileText } from "lucide-react";
 
 const filters = ["All", "Pending", "Approved", "Revision"] as const;
 
@@ -648,10 +649,35 @@ function MilestoneActions({ milestone }: { milestone: Milestone }) {
                     )}
 
                     {waiting && (
-                         <p className="text-sm">
-                              Submitted{latest?.fileName ? ` (${latest.fileName})` : ""}. Waiting for your supervisor&apos;s review.
-                              You will see the result here and in the Feedback tab.
-                         </p>
+                         <div
+                              role="status"
+                              className="pop flex items-start gap-4 rounded-xl border border-amber-300 border-l-4 border-l-amber-500 bg-amber-50 p-4 shadow-sm dark:border-amber-800 dark:border-l-amber-500 dark:bg-amber-950/30"
+                         >
+                              <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400">
+                                   <Hourglass className="h-5 w-5" />
+                                   <span className="absolute -right-1 -top-1 flex h-3 w-3">
+                                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+                                        <span className="relative inline-flex h-3 w-3 rounded-full bg-amber-500" />
+                                   </span>
+                              </div>
+
+                              <div className="min-w-0 flex-1">
+                                   <div className="mb-1 flex flex-wrap items-center gap-2">
+                                        <h3 className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                                             Submitted, awaiting supervisor review
+                                        </h3>
+                                        {latest?.fileName && (
+                                             <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200 dark:bg-amber-900/40 dark:text-amber-200 dark:ring-amber-800">
+                                                  <FileText className="h-3 w-3 shrink-0" />
+                                                  <span className="truncate">{latest.fileName}</span>
+                                             </span>
+                                        )}
+                                   </div>
+                                   <p className="text-sm text-amber-800/90 dark:text-amber-300/90">
+                                        You will see the result here and in the Feedback tab.
+                                   </p>
+                              </div>
+                         </div>
                     )}
 
                     {status === "approved" && <p className="text-sm text-success">✓ Approved. Nothing more to submit.</p>}

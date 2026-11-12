@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "../../../lib/prisma";
-import { requireUser } from "../../../lib/api-auth";
+import { requireUser } from "../../../lib/api";
 import { isObjectId } from "../../../lib/ids";
 
 const Body = z.object({
@@ -14,8 +14,7 @@ const Body = z.object({
 
 export async function POST(req: Request) {
   try {
-    const { user, error } = await requireUser("student");
-    if (error) return error;
+    const user = await requireUser("student");
 
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
