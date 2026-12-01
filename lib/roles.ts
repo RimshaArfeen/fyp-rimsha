@@ -1,5 +1,8 @@
 // lib/roles.ts
-export type Role = "student" | "teacher" | "coordinator";
+import type { Role } from "./auth";
 
-export const homeFor = (role?: string) =>
-  role === "coordinator" ? "/coordinator" : role === "teacher" ? "/supervisor" : "/dashboard";
+export function homeFor(role: Role | string | undefined): string {
+  if (role === "coordinator") return "/coordinator";
+  if (role === "teacher") return "/supervisor";
+  return "/dashboard";
+}

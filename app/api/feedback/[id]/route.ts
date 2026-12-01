@@ -1,24 +1,29 @@
-
-// app/api/feedback/[id]/route.ts  (resolve)
+// app/api/feedback/[id]/route.ts
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "../../../../lib/prisma";
-import { HttpError, handle, requireUser } from "../../../../lib/api";
+import { handle, HttpError, parse, requireUser, requireFeedbackAccess } from "../../../../lib/api";
 
-export async function assertFeedbackAccess(feedbackId: string, userId: string) {
-  const f = await prisma.feedback.findUnique({
-    where: { id: feedbackId }, include: { project: { select: { teamId: true } } },
-  });
-  if (!f) throw new HttpError(404, "Not found");
-  const m = await prisma.teamMember.findUnique({ where: { userId } });
-  if (m?.teamId !== f.project.teamId) throw new HttpError(403, "Forbidden");
-  return f;
-}
+const PatchBody = z.object({ resolved: z.boolean() });
 
-export const PATCH = (_: Request, ctx: { params: Promise<{ id: string }> }) =>
-  handle(async () => {
-    const { id } = await ctx.params;
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  return handle(async () => {
     const user = await requireUser();
-    await assertFeedbackAccess(id, user.id);
-    await prisma.feedback.update({ where: { id }, data: { resolved: true } });
-    return NextResponse.json({ ok: true });
+    const { id } = await params;
+    const { resolved } = parse(PatchBody, await req.json());
+
+    const { feedback, isSupervisor } = await requireFeedbackAccess(id, user);
+    // Only the supervisor (or the author) can resolve feedback
+    if (!isSupervisor && feedback.authorId !== user.id)
+      throw new HttpError(403, "Only the supervisor can resolve feedback");
+
+    const updated = await prisma.feedback.update({
+      where: { id: feedback.id },
+      data: { resolved },
+    });
+    return NextResponse.json({ id: updated.id, resolved: updated.resolved });
   });
+}

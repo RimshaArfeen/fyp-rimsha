@@ -1,4 +1,3 @@
-
 // app/post-login/page.tsx
 import { redirect } from "next/navigation";
 import { auth } from "../../lib/auth";

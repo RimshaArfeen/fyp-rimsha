@@ -7,18 +7,109 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// ============ USER ============
+// =====================================================================
+//  ENUMS
+//  Values keep the SAME spelling the app already uses (lowercase for
+//  role / review statuses, UPPERCASE for project / supervisor / team),
+//  so existing code like  role === "student"  keeps working.
+// =====================================================================
+
+enum Role {
+  student
+  teacher
+  coordinator // replaces "admin". One seat, handed over every year.
+}
+
+enum CyclePhase {
+  APPLICATIONS // students + teachers apply, coordinator approves
+  TEAM_FORMATION // students make / join teams
+  SUPERVISOR_REVIEW // leads pick supervisors, supervisors accept / decline
+  RUNNING // projects approved, milestones + submissions
+  CLOSED // archived, read-only
+}
+
+enum ApplicationStatus {
+  pending
+  approved
+  rejected
+}
+
+enum SupervisorStatus {
+  NONE
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum ProjectStatus {
+  DRAFT // created, no supervisor asked yet
+  PENDING // waiting for a supervisor to answer
+  APPROVED // a supervisor accepted (or coordinator assigned one)
+  DECLINED // last request declined, team must pick another supervisor
+}
+
+enum TeamRole {
+  LEAD
+  MEMBER
+}
+
+enum JoinRequestStatus {
+  pending
+  accepted
+  declined
+}
+
+enum InviteRole {
+  MEMBER
+  SUPERVISOR
+}
+
+enum InviteStatus {
+  pending
+  accepted
+  declined
+  cancelled
+}
+
+enum ReviewStatus {
+  pending
+  approved
+  revision
+}
+
+enum TaskStatus {
+  pending
+  done
+  revision
+}
+
+enum AccountInviteStatus {
+  pending
+  accepted
+  cancelled
+}
+
+// =====================================================================
+//  USER
+// =====================================================================
 model User {
   id             String    @id @default(auto()) @map("_id") @db.ObjectId
   email          String    @unique
   password       String
   name           String
-  role           String
+  role           Role
   profilePicture String?
   contact        String?
   lastSeenAt     DateTime? // online heartbeat
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+
+  // Account control. Coordinators change every year: deactivate the old
+  // one instead of deleting, so their history stays intact.
+  isActive           Boolean   @default(true)
+  deactivatedAt      DateTime?
+  mustChangePassword Boolean   @default(false) // true for accounts created from an invite / temp password
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Student fields
   registrationNumber String?
@@ -45,37 +136,140 @@ model User {
   researchAreas      String[]
   publications       String[]
   supervisionDomains String[]
-  maxProjects        Int      @default(5)
+  maxProjects        Int      @default(5) // counted per ACTIVE cycle only
 
   // Relations
-  ledTeams           Team[]          @relation("TeamLead")
+  ledTeams           Team[]              @relation("TeamLead")
   teamMemberships    TeamMember[]
-  supervisedProjects Project[]       @relation("Supervisor")
-  joinRequestsSent   JoinRequest[]   @relation("Requester")
-  submissions        Submission[]    @relation("SubmittedBy")
-  feedbackGiven      Feedback[]      @relation("FeedbackAuthor")
-  repliesGiven       FeedbackReply[] @relation("ReplyAuthor")
-  messages           Message[]       @relation("MessageAuthor")
-  tasksAssigned      Task[]          @relation("TaskAssignee")
-  invitesReceived    Invite[]        @relation("InviteeUser")
-  invitesSent        Invite[]        @relation("InviteSender")
+  supervisedProjects Project[]           @relation("Supervisor")
+  assignedProjects   Project[]           @relation("ProjectAssigner")
+  supervisorRequests SupervisorRequest[] @relation("RequestSupervisor")
+  joinRequestsSent   JoinRequest[]       @relation("Requester")
+  submissions        Submission[]        @relation("SubmittedBy")
+  feedbackGiven      Feedback[]          @relation("FeedbackAuthor")
+  repliesGiven       FeedbackReply[]     @relation("ReplyAuthor")
+  messages           Message[]           @relation("MessageAuthor")
+  tasksAssigned      Task[]              @relation("TaskAssignee")
+  invitesReceived    Invite[]            @relation("InviteeUser")
+  invitesSent        Invite[]            @relation("InviteSender")
 
+  // Coordinator-side relations
+  applications         Application[]   @relation("ApplicationApplicant")
+  reviewedApplications Application[]   @relation("ApplicationReviewer")
+  createdCycles        Cycle[]         @relation("CycleCreator")
+  accountInvitesSent   AccountInvite[] @relation("AccountInviteSender")
 
   @@index([role])
+  @@index([role, isActive])
   @@index([registrationNumber])
   @@index([employeeId])
 }
 
-// ============ TEAM ============
+// =====================================================================
+//  CYCLE  (FYP 2026, FYP 2027 ...)
+//  Everything that belongs to one academic year hangs off a Cycle, so a
+//  new coordinator simply starts a new Cycle and old data stays archived.
+//  Rule (enforced in code, MongoDB has no partial unique index):
+//  only ONE cycle may have isActive = true.
+// =====================================================================
+model Cycle {
+  id    String     @id @default(auto()) @map("_id") @db.ObjectId
+  name  String // "FYP 2026"
+  phase CyclePhase @default(APPLICATIONS)
+
+  applicationDeadline      DateTime
+  teamFormationDeadline    DateTime?
+  supervisorReviewDeadline DateTime?
+  endDate                  DateTime?
+
+  isActive Boolean   @default(true)
+  closedAt DateTime?
+
+  createdById String @db.ObjectId
+  createdBy   User   @relation("CycleCreator", fields: [createdById], references: [id])
+
+  applications        Application[]
+  teams               Team[]
+  teamMembers         TeamMember[]
+  projects            Project[]
+  milestoneTemplates  MilestoneTemplate[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+  @@index([phase])
+}
+
+// =====================================================================
+//  APPLICATION  (the /apply form, saved in the database)
+//  The user account is created at apply time (as today), but the
+//  dashboard stays locked until the coordinator sets status = approved.
+// =====================================================================
+model Application {
+  id      String            @id @default(auto()) @map("_id") @db.ObjectId
+  status  ApplicationStatus @default(pending)
+  details Json // full form: domains, skills, idea, slots, notes ...
+
+  rejectReason String?
+  reviewedAt   DateTime?
+
+  cycleId      String  @db.ObjectId
+  userId       String  @db.ObjectId
+  reviewedById String? @db.ObjectId
+
+  cycle      Cycle @relation(fields: [cycleId], references: [id])
+  user       User  @relation("ApplicationApplicant", fields: [userId], references: [id])
+  reviewedBy User? @relation("ApplicationReviewer", fields: [reviewedById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([cycleId, userId]) // one application per person per cycle
+  @@index([cycleId, status])
+  @@index([userId])
+}
+
+// =====================================================================
+//  ACCOUNT INVITE  (coordinator handover / adding a new coordinator)
+//  Current coordinator invites the next one by email; the invitee sets
+//  their own password through the emailed token.
+// =====================================================================
+model AccountInvite {
+  id        String              @id @default(auto()) @map("_id") @db.ObjectId
+  email     String
+  name      String?
+  role      Role                @default(coordinator)
+  status    AccountInviteStatus @default(pending)
+  tokenHash String
+  expiresAt DateTime
+
+  invitedById String @db.ObjectId
+  invitedBy   User   @relation("AccountInviteSender", fields: [invitedById], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([tokenHash])
+  @@index([status])
+}
+
+// =====================================================================
+//  TEAM
+// =====================================================================
 model Team {
-  id               String   @id @default(auto()) @map("_id") @db.ObjectId
+  id               String           @id @default(auto()) @map("_id") @db.ObjectId
   name             String
-  maxSize          Int      @default(5)
+  maxSize          Int              @default(5)
   description      String?
-  isOpen           Boolean  @default(true)
-  supervisorStatus String   @default("NONE") // NONE | PENDING | ACCEPTED | DECLINED
+  isOpen           Boolean          @default(true)
+  isLocked         Boolean          @default(false) // coordinator locks teams when team formation ends
+  supervisorStatus SupervisorStatus @default(NONE) // quick copy of the latest SupervisorRequest
   projectDomain    String?
   skills           String[]
+
+  cycleId String @db.ObjectId
+  cycle   Cycle  @relation(fields: [cycleId], references: [id])
 
   leadId String @db.ObjectId
   lead   User   @relation("TeamLead", fields: [leadId], references: [id])
@@ -90,30 +284,41 @@ model Team {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([cycleId])
   @@index([projectDomain])
   @@index([isOpen])
 }
 
-// ============ TEAM MEMBER ============
+// =====================================================================
+//  TEAM MEMBER
+//  A student can be in one team PER CYCLE (not one team for life).
+//  cycleId is copied here only so the unique rule can be enforced.
+// =====================================================================
 model TeamMember {
   id       String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId   String   @db.ObjectId
-  teamId   String   @db.ObjectId
-  role     String   @default("MEMBER") // LEAD | MEMBER
+  role     TeamRole @default(MEMBER)
   joinedAt DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id])
-  team Team @relation(fields: [teamId], references: [id])
+  userId  String @db.ObjectId
+  teamId  String @db.ObjectId
+  cycleId String @db.ObjectId
 
-  @@unique([userId])
+  user  User  @relation(fields: [userId], references: [id])
+  team  Team  @relation(fields: [teamId], references: [id])
+  cycle Cycle @relation(fields: [cycleId], references: [id])
+
+  @@unique([userId, cycleId])
   @@index([teamId])
+  @@index([cycleId])
 }
 
-// ============ JOIN REQUEST ============
+// =====================================================================
+//  JOIN REQUEST
+// =====================================================================
 model JoinRequest {
-  id      String  @id @default(auto()) @map("_id") @db.ObjectId
+  id      String            @id @default(auto()) @map("_id") @db.ObjectId
   message String?
-  status  String  @default("pending") // pending | accepted | declined
+  status  JoinRequestStatus @default(pending)
 
   requesterId String @db.ObjectId
   teamId      String @db.ObjectId
@@ -130,43 +335,109 @@ model JoinRequest {
   @@index([requesterId])
 }
 
-// ============ PROJECT ============
+// =====================================================================
+//  PROJECT
+//  supervisorId is filled ONLY when a supervisor accepts (or the
+//  coordinator assigns one). While a request is pending it stays null,
+//  so a supervisor never sees a team they have not accepted yet.
+// =====================================================================
 model Project {
-  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  id            String        @id @default(auto()) @map("_id") @db.ObjectId
   title         String
   description   String
   timelineStart DateTime?
   timelineEnd   DateTime?
-  status        String    @default("DRAFT")
+  status        ProjectStatus @default(DRAFT)
 
+  declineReason String? // last decline reason, shown to the team
+  approvedAt    DateTime?
+
+  cycleId      String  @db.ObjectId
   teamId       String  @unique @db.ObjectId
   supervisorId String? @db.ObjectId
+  assignedById String? @db.ObjectId // set when the coordinator assigned the supervisor
 
+  cycle      Cycle @relation(fields: [cycleId], references: [id])
   team       Team  @relation(fields: [teamId], references: [id])
   supervisor User? @relation("Supervisor", fields: [supervisorId], references: [id])
+  assignedBy User? @relation("ProjectAssigner", fields: [assignedById], references: [id])
 
-  milestones Milestone[]
-  tasks      Task[]
-  feedback   Feedback[]
+  milestones         Milestone[]
+  tasks              Task[]
+  feedback           Feedback[]
+  supervisorRequests SupervisorRequest[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([supervisorId])
+  @@index([cycleId, status])
 }
 
-// ============ MILESTONE ============
-model Milestone {
+// =====================================================================
+//  SUPERVISOR REQUEST  (replaces lib/supervisor-requests.ts localStorage)
+//  One row per "team asks supervisor X". Keeps full history, so a team
+//  that was declined can ask someone else and the coordinator can see it.
+// =====================================================================
+model SupervisorRequest {
+  id      String           @id @default(auto()) @map("_id") @db.ObjectId
+  status  SupervisorStatus @default(PENDING) // PENDING | ACCEPTED | DECLINED
+  message String?
+  reason  String? // required when declined
+
+  projectId    String @db.ObjectId
+  supervisorId String @db.ObjectId
+
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  supervisor User    @relation("RequestSupervisor", fields: [supervisorId], references: [id])
+
+  decidedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([projectId])
+  @@index([supervisorId, status])
+}
+
+// =====================================================================
+//  MILESTONE TEMPLATE  (coordinator defines the standard milestones)
+//  When a project becomes APPROVED, the app copies every template of the
+//  cycle into Milestone rows for that project. Supervisors can still add
+//  extra milestones.
+// =====================================================================
+model MilestoneTemplate {
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
   title       String
   description String?
   deadline    DateTime
-  status      String   @default("pending") // pending | approved | revision
+  order       Int      @default(0)
+
+  cycleId String @db.ObjectId
+  cycle   Cycle  @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+
+  milestones Milestone[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([cycleId, order])
+}
+
+// =====================================================================
+//  MILESTONE
+// =====================================================================
+model Milestone {
+  id          String       @id @default(auto()) @map("_id") @db.ObjectId
+  title       String
+  description String?
+  deadline    DateTime
+  status      ReviewStatus @default(pending)
 
   projectId   String   @db.ObjectId
+  templateId  String?  @db.ObjectId // set when copied from a coordinator template
   assigneeIds String[] @db.ObjectId // user ids of assignees
 
-  project Project @relation(fields: [projectId], references: [id])
+  project  Project            @relation(fields: [projectId], references: [id])
+  template MilestoneTemplate? @relation(fields: [templateId], references: [id])
 
   submissions Submission[]
   feedback    Feedback[]
@@ -175,17 +446,22 @@ model Milestone {
   updatedAt DateTime @updatedAt
 
   @@index([projectId])
+  @@index([templateId])
   @@index([status])
 }
 
-// ============ SUBMISSION ============
+// =====================================================================
+//  SUBMISSION
+// =====================================================================
 model Submission {
-  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  id         String       @id @default(auto()) @map("_id") @db.ObjectId
   fileName   String
-  fileUrl    String
-  version    Int       @default(1)
+  fileUrl    String // Vercel Blob URL (private download route checks access)
+  storageKey String? // blob pathname, used to delete / sign the file
+  fileSize   Int?
+  version    Int          @default(1)
   notes      String?
-  status     String    @default("pending") // pending | approved | revision
+  status     ReviewStatus @default(pending)
   reviewedAt DateTime?
 
   milestoneId   String @db.ObjectId
@@ -202,7 +478,9 @@ model Submission {
   @@index([submittedById])
 }
 
-// ============ FEEDBACK ============
+// =====================================================================
+//  FEEDBACK
+// =====================================================================
 model Feedback {
   id             String   @id @default(auto()) @map("_id") @db.ObjectId
   content        String
@@ -230,12 +508,14 @@ model Feedback {
   @@index([authorId])
 }
 
-// ============ FEEDBACK REPLY ============
+// =====================================================================
+//  FEEDBACK REPLY
+// =====================================================================
 model FeedbackReply {
-  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  id         String @id @default(auto()) @map("_id") @db.ObjectId
   content    String
-  feedbackId String   @db.ObjectId
-  authorId   String   @db.ObjectId
+  feedbackId String @db.ObjectId
+  authorId   String @db.ObjectId
 
   feedback Feedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
   author   User     @relation("ReplyAuthor", fields: [authorId], references: [id])
@@ -246,7 +526,9 @@ model FeedbackReply {
   @@index([authorId])
 }
 
-// ============ TEAM CHAT MESSAGE ============
+// =====================================================================
+//  TEAM CHAT MESSAGE
+// =====================================================================
 model Message {
   id       String @id @default(auto()) @map("_id") @db.ObjectId
   content  String
@@ -261,12 +543,14 @@ model Message {
   @@index([teamId, createdAt])
 }
 
-// ============ TASK ============
+// =====================================================================
+//  TASK
+// =====================================================================
 model Task {
-  id     String    @id @default(auto()) @map("_id") @db.ObjectId
+  id     String     @id @default(auto()) @map("_id") @db.ObjectId
   title  String
   due    DateTime?
-  status String    @default("pending") // pending | done | revision
+  status TaskStatus @default(pending)
 
   teamId       String  @db.ObjectId
   projectId    String? @db.ObjectId
@@ -284,14 +568,16 @@ model Task {
   @@index([assignedToId])
 }
 
-// ============ INVITE ============
+// =====================================================================
+//  INVITE  (team invites: member or supervisor)
+// =====================================================================
 model Invite {
-  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  id     String       @id @default(auto()) @map("_id") @db.ObjectId
   who    String // display text, kept so /my-team still works
   name   String?
   email  String?
-  role   String @default("MEMBER") // MEMBER | SUPERVISOR
-  status String @default("pending") // pending | accepted | declined | cancelled
+  role   InviteRole   @default(MEMBER)
+  status InviteStatus @default(pending)
 
   tokenHash String? // sha256 of the emailed token
   expiresAt DateTime?

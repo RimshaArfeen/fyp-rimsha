@@ -5,10 +5,10 @@ import bcrypt from "bcryptjs";
 import { prisma } from "./prisma";
 import { loginSchema } from "./validations";
 
-type Role = "student" | "teacher";
+export type Role = "student" | "teacher" | "coordinator";
 
-function isRole(value: string): value is Role {
-  return value === "student" || value === "teacher";
+function isRole(value: unknown): value is Role {
+  return value === "student" || value === "teacher" || value === "coordinator";
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -25,10 +25,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         });
         if (!user) return null;
 
+        // Deactivated accounts (e.g. last year's coordinator) cannot log in.
+        if (user.isActive === false) return null;
+
         const passwordOk = await bcrypt.compare(parsed.data.password, user.password);
         if (!passwordOk) return null;
 
-        // Narrow Prisma's plain `string` role to the union type
         if (!isRole(user.role)) return null;
 
         return {

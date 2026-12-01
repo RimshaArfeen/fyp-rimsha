@@ -1,49 +1,31 @@
-
-//app/api/teams/%5Bid%5D/members/%5BuserId%5D/route.ts
+// app/api/teams/[id]/members/[userId]/route.ts
 import { NextResponse } from "next/server";
 import { prisma } from "../../../../../../lib/prisma";
-import { requireUser } from "../../../../../../lib/api";
-import { isObjectId } from "../../../../../../lib/ids";
+import { handle, HttpError, requireUser } from "../../../../../../lib/api";
 
 export async function DELETE(
   _req: Request,
   { params }: { params: Promise<{ id: string; userId: string }> }
 ) {
-  const { id, userId } = await params;
+  return handle(async () => {
+    const me = await requireUser("student");
+    const { id: teamId, userId } = await params;
 
-  const user = await requireUser("student");
+    const team = await prisma.team.findUnique({
+      where: { id: teamId },
+      select: { id: true, cycleId: true, leadId: true },
+    });
+    if (!team) throw new HttpError(404, "Team not found");
+    if (team.leadId !== me.id) throw new HttpError(403, "Only the lead can remove members");
+    if (userId === me.id) throw new HttpError(400, "Lead cannot remove themselves");
 
-  if (!isObjectId(id) || !isObjectId(userId)) {
-    return NextResponse.json({ error: "Member not found" }, { status: 404 });
-  }
+    const target = await prisma.teamMember.findFirst({
+      where: { userId, cycleId: team.cycleId },
+      select: { id: true },
+    });
+    if (!target) throw new HttpError(404, "Member not found in this team");
 
-  const team = await prisma.team.findUnique({ where: { id }, select: { leadId: true } });
-  if (!team) return NextResponse.json({ error: "Team not found" }, { status: 404 });
-
-  if (team.leadId !== user.id) {
-    return NextResponse.json({ error: "Only the team lead can remove members" }, { status: 403 });
-  }
-  if (userId === user.id) {
-    return NextResponse.json({ error: "The team lead cannot be removed" }, { status: 400 });
-  }
-
-  const target = await prisma.teamMember.findUnique({ where: { userId } });
-  if (!target || target.teamId !== id) {
-    return NextResponse.json({ error: "Member not found in this team" }, { status: 404 });
-  }
-
-  await prisma.$transaction([
-    prisma.teamMember.delete({ where: { userId } }),
-    // unassign their work so nothing points at someone outside the team
-    prisma.task.updateMany({
-      where: { assignedToId: userId, project: { teamId: id } },
-      data: { assignedToId: null },
-    }),
-    prisma.milestone.updateMany({
-      where: { assigneeId: userId, project: { teamId: id } },
-      data: { assigneeId: null },
-    }),
-  ]);
-
-  return NextResponse.json({ ok: true });
+    await prisma.teamMember.delete({ where: { id: target.id } });
+    return NextResponse.json({ ok: true });
+  });
 }
