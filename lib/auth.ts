@@ -5,10 +5,10 @@ import bcrypt from "bcryptjs";
 import { prisma } from "./prisma";
 import { loginSchema } from "./validations";
 
-type Role = "student" | "teacher";
+import type { Role } from "./roles";
 
 function isRole(value: string): value is Role {
-  return value === "student" || value === "teacher";
+  return value === "student" || value === "teacher" || value === "coordinator";
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -23,7 +23,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const user = await prisma.user.findUnique({
           where: { email: parsed.data.email },
         });
-        if (!user) return null;
+        if (!user || user.isActive === false) return null;
 
         const passwordOk = await bcrypt.compare(parsed.data.password, user.password);
         if (!passwordOk) return null;

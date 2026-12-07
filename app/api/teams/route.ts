@@ -2,51 +2,45 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "../../../lib/prisma";
-import { handle, requireUser, parse, HttpError } from "../../../lib/api";
+import { handle, HttpError, parse, requireUser } from "../../../lib/api";
+import { assertTeamsOpen, requireActiveCycle } from "../../../lib/cycle";
+import { getMembership } from "../../../lib/membership";
 
-export function GET(req: Request) {
+export const dynamic = "force-dynamic";
+
+const Body = z.object({
+  name: z.string().trim().min(2).max(80),
+  description: z.string().trim().max(500).optional(),
+  projectDomain: z.string().trim().max(80).optional(),
+  skills: z.array(z.string().trim().max(50)).max(20).default([]),
+  maxSize: z.number().int().min(2).max(10).default(5),
+});
+
+/** Teams of the active cycle, for the Find Teams page. */
+export async function GET() {
   return handle(async () => {
     const user = await requireUser("student");
+    const cycle = await requireActiveCycle();
 
-    const sp = new URL(req.url).searchParams;
-    const q = sp.get("q")?.trim() ?? "";
-    const skill = sp.get("skill") ?? "";
-    const openOnly = sp.get("openOnly") === "true";
-
-    const [teams, pending, membership] = await Promise.all([
+    const [teams, requests, mine] = await Promise.all([
       prisma.team.findMany({
-        where: {
-          ...(skill && skill !== "all" ? { skills: { has: skill } } : {}),
-          ...(q
-            ? {
-                OR: [
-                  { name: { contains: q, mode: "insensitive" } },
-                  { project: { is: { title: { contains: q, mode: "insensitive" } } } },
-                  { skills: { has: q } },
-                ],
-              }
-            : {}),
-        },
-        include: {
-          project: { select: { title: true } },
-          lead: { select: { name: true } },
-          members: { include: { user: { select: { name: true } } } },
-        },
+        where: { cycleId: cycle.id, isOpen: true, isLocked: false },
         orderBy: { createdAt: "desc" },
+        include: {
+          lead: { select: { name: true } },
+          project: { select: { title: true } },
+          members: { orderBy: { joinedAt: "asc" }, include: { user: { select: { name: true } } } },
+        },
       }),
       prisma.joinRequest.findMany({
-        where: { requesterId: user.id, status: "pending" },
+        where: { requesterId: user.id, status: "pending", team: { cycleId: cycle.id } },
         select: { teamId: true },
       }),
-      prisma.teamMember.findUnique({
-        where: { userId: user.id },
-        select: { teamId: true, role: true },
-      }),
+      getMembership(user.id),
     ]);
 
-    const out = teams
-      .filter((t) => !openOnly || t.members.length < t.maxSize)
-      .map((t) => ({
+    return NextResponse.json({
+      teams: teams.map((t) => ({
         id: t.id,
         name: t.name,
         project: t.project?.title ?? "No project yet",
@@ -55,37 +49,45 @@ export function GET(req: Request) {
         members: t.members.map((m) => m.user.name),
         maxMembers: t.maxSize,
         skills: t.skills,
-      }));
-
-    return NextResponse.json({
-      teams: out,
-      requestedTeamIds: pending.map((r) => r.teamId),
+      })),
+      requestedTeamIds: requests.map((r) => r.teamId),
       me: {
-        teamId: membership?.teamId ?? null,
-        role: membership ? (membership.role === "LEAD" ? "lead" : "member") : null,
+        teamId: mine?.teamId ?? null,
+        role: mine ? (mine.role === "LEAD" ? "lead" : "member") : null,
       },
     });
   });
 }
 
-const Create = z.object({
-  name: z.string().trim().min(2, "Team name is too short"),
-  description: z.string().optional(),
-  skills: z.array(z.string()).default([]),
-  maxSize: z.number().int().min(4).max(5).default(4),
-});
-
-export function POST(req: Request) {
+export async function POST(req: Request) {
   return handle(async () => {
     const user = await requireUser("student");
-    const data = parse(Create, await req.json().catch(() => null));
+    const data = parse(Body, await req.json().catch(() => null));
+    const cycle = await assertTeamsOpen();
 
-    if (await prisma.teamMember.findUnique({ where: { userId: user.id } }))
-      throw new HttpError(409, "You are already in a team");
+    if (await getMembership(user.id))
+      throw new HttpError(409, "You are already in a team this cycle");
 
-    const team = await prisma.team.create({
-      data: { ...data, leadId: user.id, members: { create: { userId: user.id, role: "LEAD" } } },
+    const team = await prisma.$transaction(async (tx) => {
+      const created = await tx.team.create({
+        data: {
+          name: data.name,
+          description: data.description,
+          projectDomain: data.projectDomain,
+          skills: data.skills,
+          maxSize: data.maxSize,
+          cycleId: cycle.id,
+          leadId: user.id,
+          members: { create: { userId: user.id, cycleId: cycle.id, role: "LEAD" } },
+        },
+      });
+      await tx.joinRequest.updateMany({
+        where: { requesterId: user.id, status: "pending" },
+        data: { status: "declined" },
+      });
+      return created;
     });
+
     return NextResponse.json({ id: team.id }, { status: 201 });
   });
 }

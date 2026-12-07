@@ -3,12 +3,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import ThemeToggle from "../../components/ThemeToggle";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -28,14 +26,18 @@ export default function LoginPage() {
 
       if (result?.error) {
         setError("Invalid email or password");
+        setLoading(false);
         return;
       }
 
-      router.push("/post-login");
-      router.refresh();
+      // Only same-site paths are allowed, to avoid an open redirect.
+      const next = new URLSearchParams(window.location.search).get("next");
+      const safe = next && /^\/(?![\/\\])/.test(next) ? next : "/post-login";
+      // Full page load: the server reads the new session cookie from a clean start.
+      // (router.push + router.refresh can leave the screen blank on "Rendering".)
+      window.location.assign(safe);
     } catch {
       setError("Something went wrong. Please try again.");
-    } finally {
       setLoading(false);
     }
   };
@@ -75,24 +77,6 @@ export default function LoginPage() {
             approvals. Built for students, supervisors &amp; panels.
           </p>
 
-          {/* Testimonial card */}
-          <div className="bg-primary-foreground/10 rounded-xl p-4 max-w-sm">
-            <p className="text-primary-foreground text-sm mb-3">
-              &quot;Pulse reduced our FYP review time by 60%. The cleanest
-              dashboard we have used.&quot;
-            </p>
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-primary-foreground/20"></div>
-              <div>
-                <p className="text-primary-foreground text-sm font-medium">
-                  Dr. Sarah Ahmed
-                </p>
-                <p className="text-primary-foreground/60 text-xs">
-                  FYP Coordinator
-                </p>
-              </div>
-            </div>
-          </div>
         </div>
 
         <p className="text-primary-foreground/50 text-xs z-10">

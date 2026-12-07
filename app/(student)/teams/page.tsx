@@ -55,15 +55,14 @@ export default function FindTeamsPage() {
       setTeams(r.teams);
       setRequested(r.requestedTeamIds);
       if (r.me.teamId) {
-        await refresh();
-        router.replace("/my-team");
+        refresh(); // the stage effect below redirects once the new stage arrives
       }
     } catch (e) {
       say(e instanceof Error ? e.message : "Could not load teams");
     } finally {
       setLoading(false);
     }
-  }, [say, refresh, router]);
+  }, [say, refresh]);
 
   useEffect(() => {
     if (ready && stage < 2) load();

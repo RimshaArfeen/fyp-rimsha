@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { prisma } from "../../../../../lib/prisma";
 import { handle, HttpError, requireUser, requireMilestoneAccess } from "../../../../../lib/api";
+import { saveFile } from "../../../../../lib/storage";
 
 export const runtime = "nodejs";
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -29,15 +29,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!ALLOWED.has(ext)) throw new HttpError(400, "This file type is not allowed");
 
     const safeName = `${Date.now()}-${path.basename(file.name).replace(/[^\w.\-]/g, "_")}`;
-    const dir = path.join(process.cwd(), "public", "uploads", id);
-    await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, safeName), Buffer.from(await file.arrayBuffer()));
+    const fileRef = await saveFile(`${id}/${safeName}`, file);
 
     const [submission] = await prisma.$transaction([
       prisma.submission.create({
         data: {
           fileName: file.name,
-          fileUrl: `/uploads/${id}/${safeName}`,
+          fileUrl: fileRef, // storage reference, never sent to the browser
           notes: note,
           version: (latest?.version ?? 0) + 1,
           status: "pending",

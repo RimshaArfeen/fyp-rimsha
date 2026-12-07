@@ -1,32 +1,26 @@
-
-//app/api/teams/mine/members/%5BuserId%5D/route.ts
+// app/api/teams/mine/members/[userId]/route.ts
 import { NextResponse } from "next/server";
 import { prisma } from "../../../../../../lib/prisma";
-import { requireLead } from "../../../../../../lib/team-auth";
-import { errorResponse } from "../../../../../../lib/team-service";
+import { assertObjectId, handle, HttpError, requireUser } from "../../../../../../lib/api";
+import { getMembership } from "../../../../../../lib/membership";
 
-export async function DELETE(_: Request, { params }: { params: Promise<{ userId: string }> }) {
-  const { userId } = await params;
-  const { user, teamId, error } = await requireLead();
-   
-  if (userId === user.id) return NextResponse.json({ error: "The lead can't be removed" }, { status: 400 });
+export async function DELETE(_req: Request, { params }: { params: Promise<{ userId: string }> }) {
+  return handle(async () => {
+    const me = await requireUser("student");
+    const { userId } = await params;
+    assertObjectId(userId, "Member");
 
-  const target = await prisma.teamMember.findUnique({ where: { userId } });
-  if (!target || target.teamId !== teamId)
-    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+    const m = await getMembership(me.id);
+    if (!m || m.team.leadId !== me.id) throw new HttpError(403, "Only the lead can remove members");
+    if (userId === me.id) throw new HttpError(400, "Lead cannot remove themselves");
 
-  try {
+    const target = await prisma.teamMember.findFirst({ where: { userId, teamId: m.teamId } });
+    if (!target) throw new HttpError(404, "Member not found in your team");
+
     await prisma.$transaction([
-      prisma.teamMember.delete({ where: { userId } }),
-      prisma.task.updateMany({ where: { teamId, assignedToId: userId }, data: { assignedToId: null } }),
-      prisma.milestone.updateMany({
-        where: { assigneeId: userId, project: { is: { teamId } } },
-        data: { assigneeId: null },
-      }),
-      prisma.team.update({ where: { id: teamId }, data: { isOpen: true } }),
+      prisma.task.updateMany({ where: { teamId: m.teamId, assignedToId: userId }, data: { assignedToId: null } }),
+      prisma.teamMember.delete({ where: { id: target.id } }),
     ]);
     return NextResponse.json({ ok: true });
-  } catch (e) {
-    return errorResponse(e);
-  }
+  });
 }

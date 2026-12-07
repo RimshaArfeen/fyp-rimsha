@@ -1,9 +1,7 @@
-
 // app/api/supervisor/dashboard/route.ts
-// this route returns the dashboard data for a supervisor, including their projects, milestones, submissions, and feedback.
 import { NextResponse } from "next/server";
 import { prisma } from "../../../../lib/prisma";
-import { handle, HttpError, requireUser } from "../../../../lib/api";
+import { handle, requireUser } from "../../../../lib/api";
 import { fmtDate } from "../../../../lib/format";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +11,13 @@ type Status = "pending" | "approved" | "revision";
 export async function GET() {
   return handle(async () => {
     const user = await requireUser("teacher");
-    
+
     const projects = await prisma.project.findMany({
-      where: { supervisorId: user.id },
+      where: {
+        supervisorId: user.id,
+        status: "APPROVED", // ← only projects the supervisor actually accepted
+        cycle: { isActive: true },
+      },
       orderBy: { createdAt: "asc" },
       include: {
         team: { select: { name: true } },
@@ -30,7 +32,10 @@ export async function GET() {
         },
         feedback: {
           orderBy: { createdAt: "desc" },
-          include: { author: { select: { name: true } }, milestone: { select: { title: true } } },
+          include: {
+            author: { select: { name: true } },
+            milestone: { select: { title: true } },
+          },
         },
       },
     });
@@ -59,7 +64,7 @@ export async function GET() {
             projectId: p.id,
             projectTitle: p.title,
             fileName: s.fileName,
-            fileUrl: s.fileUrl,
+            fileUrl: `/api/submissions/${s.id}/file`,
             version: s.version,
             submittedBy: s.submittedBy.name,
             date: fmtDate(s.createdAt),
@@ -91,7 +96,11 @@ export async function GET() {
 
     return NextResponse.json({
       supervisor: { id: user.id, name: user.name },
-      projects: projects.map((p) => ({ id: p.id, title: p.title, teamName: p.team.name })),
+      projects: projects.map((p) => ({
+        id: p.id,
+        title: p.title,
+        teamName: p.team.name,
+      })),
       milestones,
       submissions,
       feedback,

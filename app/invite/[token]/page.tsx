@@ -37,7 +37,7 @@ export default function InvitePage() {
           if (!res.ok) return setError(json.error ?? "Something went wrong");
           if (action === "decline") return setDone("Invitation declined.");
           // Hard navigation so the stage and store reload with the new membership.
-          window.location.assign(info?.role === "SUPERVISOR" ? "/" : "/my-team");
+          window.location.assign(info?.role === "SUPERVISOR" ? "/supervisor" : "/my-team");
      };
 
      const next = encodeURIComponent(`/invite/${token}`);
@@ -74,12 +74,12 @@ export default function InvitePage() {
                                    </div>
                               ) : (
                                    <div className="flex flex-col gap-2">
-                                        <p className="text-xs text-muted-foreground">Use <b>{info.email}</b> to {info.accountExists ? "log in" : "sign up"}.</p>
+                                        <p className="text-xs text-muted-foreground">Use <b>{info.email}</b> to {info.accountExists ? "log in" : "apply. Open this email link again once you are approved"}.</p>
                                         <Link
-                                             href={info.accountExists ? `/login?next=${next}` : `/signup?invite=${token}&email=${encodeURIComponent(info.email)}&role=${info.role === "SUPERVISOR" ? "teacher" : "student"}`}
+                                             href={info.accountExists ? `/login?next=${next}` : `/apply?role=${info.role === "SUPERVISOR" ? "teacher" : "student"}`}
                                              className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm text-center"
                                         >
-                                             {info.accountExists ? "Log in to accept" : "Create account to accept"}
+                                             {info.accountExists ? "Log in to accept" : "Apply first"}
                                         </Link>
                                         <Link href={`/login?next=${next}`} className="text-xs text-secondary hover:underline text-center">
                                              I already have an account

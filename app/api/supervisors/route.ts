@@ -1,17 +1,40 @@
 // app/api/supervisors/route.ts
-// This route returns a list of all supervisors (teachers) in the system, including their id, name, and department.
+// Approved supervisors of the active cycle, with free slots.
 import { NextResponse } from "next/server";
 import { prisma } from "../../../lib/prisma";
-import { requireUser } from "../../../lib/api";
+import { handle, requireUser } from "../../../lib/api";
+import { requireActiveCycle } from "../../../lib/cycle";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  await requireUser("student");
+  return handle(async () => {
+    await requireUser("student");
+    const cycle = await requireActiveCycle();
 
-  const teachers = await prisma.user.findMany({
-    where: { role: "teacher" },
-    select: { id: true, name: true, department: true },
-    orderBy: { name: "asc" },
+    const teachers = await prisma.user.findMany({
+      where: {
+        role: "teacher",
+        isActive: true,
+        applications: { some: { cycleId: cycle.id, status: "approved" } },
+      },
+      select: {
+        id: true,
+        name: true,
+        department: true,
+        maxProjects: true,
+        supervisedProjects: { where: { cycleId: cycle.id, status: "APPROVED" }, select: { id: true } },
+      },
+      orderBy: { name: "asc" },
+    });
+
+    return NextResponse.json({
+      supervisors: teachers.map((t) => ({
+        id: t.id,
+        name: t.name,
+        department: t.department,
+        slotsLeft: Math.max(0, t.maxProjects - t.supervisedProjects.length),
+      })),
+    });
   });
-
-  return NextResponse.json({ supervisors: teachers });
 }

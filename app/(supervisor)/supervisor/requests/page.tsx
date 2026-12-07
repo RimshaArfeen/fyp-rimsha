@@ -1,12 +1,19 @@
 // app/(supervisor)/supervisor/requests/page.tsx
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Inbox, Clock, CheckCircle2, XCircle, ChevronDown, Users } from "lucide-react";
 import Badge from "../../../../components/project-dashboard/ui/Badge";
 import CountUp from "../../../../components/student/CountUp";
-import { readTeamRequests, decideRequest, type TeamRequest, type ReqStatus } from "../../../../lib/supervisor-requests";
+import { api } from "../../../../lib/api-client";
+
+type ReqStatus = "PENDING" | "ACCEPTED" | "DECLINED";
+type TeamRequest = {
+  id: string; teamName: string; projectTitle: string; description: string; domain: string;
+  skills: string[]; lead: string; members: { id: string; name: string; role: string }[];
+  date: string; status: ReqStatus; reason: string | null;
+};
 
 const tabs: { key: ReqStatus | "ALL"; label: string }[] = [
   { key: "PENDING", label: "Pending" },
@@ -66,7 +73,7 @@ function RequestCard({ r, onDecide }: { r: TeamRequest; onDecide: (id: string, s
         <div className="fade-up rounded-lg bg-muted p-4 flex flex-col gap-3 text-sm">
           <ul className="grid sm:grid-cols-2 gap-2">
             {r.members.map((m) => (
-              <li key={m.name} className="flex items-center gap-2">
+              <li key={m.id} className="flex items-center gap-2">
                 <span className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-semibold">
                   {m.name.charAt(0)}
                 </span>
@@ -75,7 +82,6 @@ function RequestCard({ r, onDecide }: { r: TeamRequest; onDecide: (id: string, s
               </li>
             ))}
           </ul>
-          <p><span className="text-muted-foreground">Message: </span>{r.message}</p>
         </div>
       )}
 
@@ -139,21 +145,38 @@ export default function RequestsPage() {
   const [tab, setTab] = useState<ReqStatus | "ALL">("PENDING");
   const [notice, setNotice] = useState("");
 
-  useEffect(() => {
-    setList(readTeamRequests());
-    setLoaded(true);
-    // keep the list fresh while the page is open
-    const t = setInterval(() => setList(readTeamRequests()), 3000);
-    return () => clearInterval(t);
+  const say = useCallback((msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(""), 2600);
   }, []);
+
+  const load = useCallback(async () => {
+    try {
+      setList((await api<{ requests: TeamRequest[] }>("/api/supervisor/requests")).requests);
+    } catch (e) {
+      say(e instanceof Error ? e.message : "Could not load requests");
+    } finally {
+      setLoaded(true);
+    }
+  }, [say]);
+
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 30_000);
+    return () => clearInterval(t);
+  }, [load]);
 
   if (!loaded) return null;
 
-  const onDecide = (id: string, status: "ACCEPTED" | "DECLINED", reason: string) => {
+  const onDecide = async (id: string, status: "ACCEPTED" | "DECLINED", reason: string) => {
     const team = list.find((r) => r.id === id)?.teamName ?? "Team";
-    setList(decideRequest(id, status, reason));
-    setNotice(status === "ACCEPTED" ? `You accepted ${team}` : `You declined ${team}`);
-    setTimeout(() => setNotice(""), 2600);
+    try {
+      await api(`/api/supervisor/requests/${id}`, "POST", { decision: status, reason: reason || undefined });
+      say(status === "ACCEPTED" ? `You accepted ${team}` : `You declined ${team}`);
+    } catch (e) {
+      say(e instanceof Error ? e.message : "Could not save your decision");
+    }
+    await load();
   };
 
   const count = (s: ReqStatus) => list.filter((r) => r.status === s).length;

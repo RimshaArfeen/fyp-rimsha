@@ -1,52 +1,16 @@
-
+// app/api/tasks/[id]/route.ts
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "../../../../lib/prisma";
-import { getMembership } from "../../../../lib/membership";
-import {requireUser} from "../../../../lib/api";
+import { handle, parse } from "../../../../lib/api";
+import { setTaskStatus } from "../../../../lib/tasks";
 
-const Body = z.object({
-  status: z.enum(["pending", "done", "revision"]),
-});
+const Body = z.object({ status: z.enum(["pending", "done", "revision"]) });
 
-export async function PATCH(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const { id } = await params;
-
-  const user = await requireUser("student");
-
-  const parsed = Body.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid status" }, { status: 400 });
-  }
-
-  const task = await prisma.task.findUnique({
-    where: { id },
-    include: { project: true },
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  return handle(async () => {
+    const { id } = await params;
+    const { status } = parse(Body, await req.json().catch(() => null));
+    const task = await setTaskStatus(id, status);
+    return NextResponse.json({ id: task.id, status: task.status });
   });
-  if (!task) {
-    return NextResponse.json({ error: "Task not found" }, { status: 404 });
-  }
-
-  const membership = await getMembership(user.id);
-  if (!membership || membership.teamId !== task.project.teamId) {
-    return NextResponse.json({ error: "Not your team's task" }, { status: 403 });
-  }
-
-  const isLead = membership.role === "LEAD";
-  if (!isLead && task.assignedToId !== user.id) {
-    return NextResponse.json(
-      { error: "Only the assignee or team lead can update this task" },
-      { status: 403 }
-    );
-  }
-
-  const updated = await prisma.task.update({
-    where: { id: task.id },
-    data: { status: parsed.data.status },
-  });
-
-  return NextResponse.json({ id: updated.id, status: updated.status });
 }

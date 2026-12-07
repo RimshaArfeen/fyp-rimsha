@@ -1,40 +1,37 @@
+// prisma/purge.ts  DELETES EVERY RECORD.
+// CONFIRM_PURGE=yes npx tsx prisma/purge.ts
+import "dotenv/config";
+import { PrismaClient } from "@prisma/client";
 
-import { PrismaClient } from '@prisma/client'
-
-const prisma = new PrismaClient()
+const prisma = new PrismaClient();
 
 async function purge() {
-  console.log('🔥 Purging all collections...')
+  if (process.env.CONFIRM_PURGE !== "yes" || process.env.NODE_ENV === "production")
+    throw new Error("Refusing to purge. Set CONFIRM_PURGE=yes (never in production).");
 
-  // Use deleteMany on every model. Order matters for relations,
-  // but MongoDB doesn't enforce FKs — safe to run in any order.
-  await prisma.feedback.deleteMany()
-  await prisma.submission.deleteMany()
-  await prisma.milestone.deleteMany()
-  await prisma.project.deleteMany()
-  await prisma.joinRequest.deleteMany()
-  await prisma.teamMember.deleteMany()
-  await prisma.team.deleteMany()
-  await prisma.user.deleteMany()
-
-  // Verify — count remaining documents in the User collection
-  const remainingUsers = await prisma.user.count()
-  const remainingTeams = await prisma.team.count()
-  console.log(`   Users remaining: ${remainingUsers}`)
-  console.log(`   Teams remaining: ${remainingTeams}`)
-
-  if (remainingUsers > 0 || remainingTeams > 0) {
-    console.warn('⚠️  Some documents survived. Check MongoDB Atlas manually.')
-  } else {
-    console.log('✅ Database is clean')
-  }
+  // children first, so required relations are never broken
+  await prisma.feedbackReply.deleteMany();
+  await prisma.feedback.deleteMany();
+  await prisma.message.deleteMany();
+  await prisma.task.deleteMany();
+  await prisma.submission.deleteMany();
+  await prisma.milestone.deleteMany();
+  await prisma.supervisorRequest.deleteMany();
+  await prisma.invite.deleteMany();
+  await prisma.joinRequest.deleteMany();
+  await prisma.project.deleteMany();
+  await prisma.teamMember.deleteMany();
+  await prisma.team.deleteMany();
+  await prisma.application.deleteMany();
+  await prisma.milestoneTemplate.deleteMany();
+  await prisma.cycle.deleteMany();
+  await prisma.user.deleteMany();
+  console.log("Database is clean");
 }
 
 purge()
   .catch((e) => {
-    console.error(e)
-    process.exit(1)
+    console.error(e.message);
+    process.exit(1);
   })
-  .finally(async () => {
-    await prisma.$disconnect()
-  })
+  .finally(() => prisma.$disconnect());

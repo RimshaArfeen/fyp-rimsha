@@ -1,7 +1,5 @@
 import "../../components/student/student-animations.css";
-import { redirect } from "next/navigation";
-import { auth } from "../../lib/auth";
-import { homeFor } from "../../lib/roles";
+import { requirePageUser } from "../../lib/page-auth";
 import { StageProvider } from "../../lib/stage";
 import { SupervisorStoreProvider } from "../../lib/supervisor-store";
 import SupervisorSidebar from "../../components/SupervisorSidebar";
@@ -10,9 +8,7 @@ import ThemeScript from "../../components/ThemeScript";
 import ApplyGuard from "../../components/ApplyGuard";
 
 export default async function SupervisorLayout({ children }: { children: React.ReactNode }) {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
-  if (session.user.role !== "teacher") redirect(homeFor(session.user.role));
+  const user = await requirePageUser("teacher");
 
   return (
     <>
@@ -20,7 +16,7 @@ export default async function SupervisorLayout({ children }: { children: React.R
       <StageProvider>
         <SupervisorStoreProvider>
           <SidebarShell sidebar={<SupervisorSidebar />}>
-            <ApplyGuard role="teacher" email={session.user.email ?? ""}>{children}</ApplyGuard>
+            <ApplyGuard role="teacher" email={user.email}>{children}</ApplyGuard>
           </SidebarShell>
         </SupervisorStoreProvider>
       </StageProvider>

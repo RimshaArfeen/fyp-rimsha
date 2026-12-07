@@ -3,8 +3,8 @@
 import { prisma } from "./prisma";
 
 export const getMembership = (userId: string) =>
-  prisma.teamMember.findUnique({
-    where: { userId },
+  prisma.teamMember.findFirst({
+    where: { userId, cycle: { isActive: true } },
     include: { team: { include: { project: true } } },
   });
 

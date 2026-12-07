@@ -13,7 +13,8 @@ model User {
   email          String    @unique
   password       String
   name           String
-  role           String
+  role           String    // student | teacher | coordinator
+  isActive       Boolean   @default(true)
   profilePicture String?
   contact        String?
   lastSeenAt     DateTime? // online heartbeat
@@ -59,6 +60,8 @@ model User {
   tasksAssigned      Task[]          @relation("TaskAssignee")
   invitesReceived    Invite[]        @relation("InviteeUser")
   invitesSent        Invite[]        @relation("InviteSender")
+  applications       Application[]
+  supervisorRequests SupervisorRequest[] @relation("RequestedSupervisor")
 
 
   @@index([role])
@@ -76,6 +79,10 @@ model Team {
   supervisorStatus String   @default("NONE") // NONE | PENDING | ACCEPTED | DECLINED
   projectDomain    String?
   skills           String[]
+  isLocked         Boolean  @default(false)
+
+  cycleId String @db.ObjectId
+  cycle   Cycle  @relation(fields: [cycleId], references: [id])
 
   leadId String @db.ObjectId
   lead   User   @relation("TeamLead", fields: [leadId], references: [id])
@@ -92,6 +99,7 @@ model Team {
 
   @@index([projectDomain])
   @@index([isOpen])
+  @@index([cycleId])
 }
 
 // ============ TEAM MEMBER ============
@@ -99,13 +107,15 @@ model TeamMember {
   id       String   @id @default(auto()) @map("_id") @db.ObjectId
   userId   String   @db.ObjectId
   teamId   String   @db.ObjectId
+  cycleId  String   @db.ObjectId
   role     String   @default("MEMBER") // LEAD | MEMBER
   joinedAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id])
-  team Team @relation(fields: [teamId], references: [id])
+  team  Team  @relation(fields: [teamId], references: [id])
+  cycle Cycle @relation(fields: [cycleId], references: [id])
 
-  @@unique([userId])
+  @@unique([userId, cycleId]) // one team per student per cycle
   @@index([teamId])
 }
 
@@ -137,13 +147,20 @@ model Project {
   description   String
   timelineStart DateTime?
   timelineEnd   DateTime?
-  status        String    @default("DRAFT")
+  status        String    @default("DRAFT") // DRAFT | PENDING | APPROVED | DECLINED
+  approvedAt    DateTime?
+  declineReason String?
+  assignedById  String?   @db.ObjectId // set when the coordinator assigns
+  cycleId       String    @db.ObjectId
 
   teamId       String  @unique @db.ObjectId
   supervisorId String? @db.ObjectId
 
   team       Team  @relation(fields: [teamId], references: [id])
   supervisor User? @relation("Supervisor", fields: [supervisorId], references: [id])
+
+  cycle              Cycle               @relation(fields: [cycleId], references: [id])
+  supervisorRequests SupervisorRequest[]
 
   milestones Milestone[]
   tasks      Task[]
@@ -153,6 +170,7 @@ model Project {
   updatedAt DateTime @updatedAt
 
   @@index([supervisorId])
+  @@index([cycleId])
 }
 
 // ============ MILESTONE ============
@@ -165,6 +183,7 @@ model Milestone {
 
   projectId   String   @db.ObjectId
   assigneeIds String[] @db.ObjectId // user ids of assignees
+  templateId  String?  @db.ObjectId // set when copied from a template
 
   project Project @relation(fields: [projectId], references: [id])
 
@@ -310,4 +329,78 @@ model Invite {
   @@index([inviteeId])
   @@index([status])
   @@index([tokenHash])
+}
+
+// ============ FYP CYCLE ============
+model Cycle {
+  id                       String    @id @default(auto()) @map("_id") @db.ObjectId
+  name                     String
+  phase                    String    @default("APPLICATIONS") // APPLICATIONS | TEAM_FORMATION | SUPERVISOR_REVIEW | RUNNING | CLOSED
+  applicationDeadline      DateTime
+  teamFormationDeadline    DateTime?
+  supervisorReviewDeadline DateTime?
+  endDate                  DateTime?
+  isActive                 Boolean   @default(true)
+  closedAt                 DateTime?
+  createdById              String?   @db.ObjectId
+  createdAt                DateTime  @default(now())
+
+  applications Application[]
+  teams        Team[]
+  members      TeamMember[]
+  projects     Project[]
+  templates    MilestoneTemplate[]
+
+  @@index([isActive])
+}
+
+// ============ APPLICATION ============
+model Application {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  cycleId      String    @db.ObjectId
+  userId       String    @db.ObjectId
+  status       String    @default("pending") // pending | approved | rejected
+  details      Json?
+  rejectReason String?
+  reviewedById String?   @db.ObjectId
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  cycle Cycle @relation(fields: [cycleId], references: [id])
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@unique([cycleId, userId])
+  @@index([userId])
+}
+
+// ============ SUPERVISOR REQUEST ============
+model SupervisorRequest {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  projectId    String    @db.ObjectId
+  supervisorId String    @db.ObjectId
+  status       String    @default("PENDING") // PENDING | ACCEPTED | DECLINED
+  reason       String?
+  decidedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  project    Project @relation(fields: [projectId], references: [id])
+  supervisor User    @relation("RequestedSupervisor", fields: [supervisorId], references: [id])
+
+  @@index([projectId])
+  @@index([supervisorId, status])
+}
+
+// ============ MILESTONE TEMPLATE ============
+model MilestoneTemplate {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  title       String
+  description String?
+  deadline    DateTime
+  order       Int      @default(0)
+  cycleId     String   @db.ObjectId
+  createdAt   DateTime @default(now())
+
+  cycle Cycle @relation(fields: [cycleId], references: [id])
+
+  @@index([cycleId])
 }

@@ -72,8 +72,8 @@ async function load(userId: string) {
   const row = await prisma.user.findUnique({ where: { id: userId }, select });
   if (!row) throw new HttpError(404, "User not found");
   const [active, pending] = await Promise.all([
-    prisma.project.count({ where: { supervisorId: userId, status: "APPROVED" } }),
-    prisma.project.count({ where: { supervisorId: userId, status: { not: "APPROVED" } } }),
+    prisma.project.count({ where: { supervisorId: userId, status: "APPROVED", cycle: { isActive: true } } }),
+    prisma.supervisorRequest.count({ where: { supervisorId: userId, status: "PENDING", project: { cycle: { isActive: true } } } }),
   ]);
   return { row, active, pending };
 }
@@ -117,7 +117,7 @@ export function PATCH(req: Request) {
     // can't set capacity below what the supervisor already has
     if (d.maxProjects !== undefined) {
       const used = await prisma.project.count({
-        where: { supervisorId: user.id, status: "APPROVED" },
+        where: { supervisorId: user.id, status: "APPROVED", cycle: { isActive: true } },
       });
       if (d.maxProjects < used)
         throw new HttpError(400, `You already supervise ${used} project${used === 1 ? "" : "s"}, so capacity cannot be lower`);

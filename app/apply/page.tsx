@@ -5,10 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, AlertCircle, Lock, GraduationCap, Users, Eye, EyeOff } from "lucide-react";
-import { readCycle, addApplication, markAppliedEmail, Cycle } from "../../lib/fyp-cycle";
+import { api } from "../../lib/api-client";
 
 const domains = ["Web Development", "Mobile Apps", "AI / Machine Learning", "Data Science", "Cybersecurity", "IoT / Embedded", "Game Development", "Cloud / DevOps"];
 const skillList = ["React", "Next.js", "Node.js", "MongoDB", "Python", "Java", "Flutter", "UI Design", "Tailwind CSS", "SQL", "Git", "Figma"];
+
+type Cycle = { name: string; phase: string; deadline: string };
 
 type Form = {
   name: string; id: string; program: string; semester: string; cgpa: string; contact: string;
@@ -92,9 +94,11 @@ export default function ApplyPage() {
   const topRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setCycle(readCycle());
     if (new URLSearchParams(window.location.search).get("role") === "teacher") setRole("teacher");
-    setLoaded(true);
+    api<{ cycle: Cycle | null }>("/api/cycle")
+      .then((r) => setCycle(r.cycle))
+      .catch(() => setCycle(null))
+      .finally(() => setLoaded(true));
   }, []);
 
   const clearError = (key: string) =>
@@ -131,24 +135,6 @@ export default function ApplyPage() {
     return e;
   };
 
-  // Saves the application for the coordinator. Called ONLY after the login is created.
-  const saveApplication = () => {
-    const detail =
-      role === "student"
-        ? `${f.id.trim()} • ${f.skills.slice(0, 2).join(", ")}`
-        : `${f.domains.slice(0, 2).join(", ")} • ${f.slots} team slots`;
-    addApplication({
-      id: Date.now(),
-      name: f.name.trim(),
-      role,
-      detail,
-      date: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
-    });
-    if (role === "student") {
-      try { localStorage.setItem("pulse-stage", "1"); } catch { }
-    }
-  };
-
   // Step 1: check the form, then show the "create your login" step
   const submit = () => {
     const e = validate();
@@ -161,31 +147,43 @@ export default function ApplyPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Step 2: create the login, save the application, go to the login page
+  // Step 2: send the login and the application together, then go to the login page
   const createLogin = async () => {
     if (busy) return;
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setAccError("Enter a valid email");
-    if (password.length < 8) return setAccError("Password must be at least 8 characters");
+    if (password.length < 8 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password))
+      return setAccError("Use at least 8 characters with a letter and a number");
     if (password !== confirmPw) return setAccError("Passwords do not match");
     setBusy(true);
     setAccError("");
     try {
-      // TODO (backend friend): send the full form details here too, so the application is saved in the database.
-      const res = await fetch("/api/auth/signup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: f.name.trim(), email: email.trim(), password, role }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setAccError(data.error ?? "Could not create your login");
-        return;
-      }
-      markAppliedEmail(email);
-      saveApplication();
+      const common = { name: f.name.trim(), email: email.trim(), password, role, contact: f.contact.trim() || undefined };
+      const body =
+        role === "student"
+          ? {
+              ...common,
+              registrationNumber: f.id.trim(),
+              program: f.program,
+              semester: Number(f.semester),
+              cgpa: Number(f.cgpa),
+              skills: f.skills,
+              interestAreas: f.domains,
+              details: { idea: f.idea, ideaDesc: f.ideaDesc, hasTeam: f.hasTeam },
+            }
+          : {
+              ...common,
+              employeeId: f.id.trim(),
+              department: f.department,
+              designation: f.designation,
+              researchAreas: f.research.split(",").map((x) => x.trim()).filter(Boolean),
+              supervisionDomains: f.domains,
+              maxProjects: Number(f.slots),
+              details: { notes: f.notes },
+            };
+      await api("/api/apply", "POST", body);
       router.push("/login");
-    } catch {
-      setAccError("Network error. Please try again.");
+    } catch (e) {
+      setAccError(e instanceof Error ? e.message : "Network error. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -198,7 +196,7 @@ export default function ApplyPage() {
 
   if (!loaded) return null;
 
-  if (!cycle || (cycle.phase >= 1 && step === "form")) {
+  if (!cycle || (cycle.phase !== "APPLICATIONS" && step === "form")) {
     const closed = !!cycle;
     return (
       <Shell>
@@ -210,7 +208,6 @@ export default function ApplyPage() {
           </p>
           <div className="flex justify-center gap-3 flex-wrap">
             <Link href="/login" className="px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm">Back to login</Link>
-            <Link href="/coordinator" className="px-5 py-2.5 rounded-lg border border-border text-sm hover:bg-accent transition">Coordinator: manage cycle</Link>
           </div>
         </section>
       </Shell>

@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { useStage } from "../../../lib/stage";
 import { api } from "../../../lib/api-client";
 import InviteDialog from "../../../components/project-dashboard/InviteDialog";
-import { sendRequest, readRequestFor, type SupRequest } from "../../../lib/supervisor-requests";
 
 type Member = { id: string; name: string; email: string; skills: string[]; isLead: boolean };
 type JoinReq = { id: string; userId: string; name: string; skills: string[]; message: string | null };
@@ -21,7 +20,7 @@ type Data = {
   invites: InviteT[];
   tasks: TaskT[];
   stats: { joinRequests: number; invites: number };
-  project: { id: string; title: string; description: string; supervisor: string | null; status: string; progress: number } | null;
+  project: { id: string; title: string; description: string; supervisor: string | null; status: string; progress: number; requestedSupervisor: string | null; declineReason: string | null } | null;
 };
 type Supervisor = { id: string; name: string; department: string | null; slotsLeft?: number | null };
 
@@ -58,7 +57,6 @@ export default function MyTeamPage() {
   const [pSupervisorId, setPSupervisorId] = useState("");
   const [supervisors, setSupervisors] = useState<Supervisor[]>([]);
   const [newSupId, setNewSupId] = useState("");
-  const [demoReq, setDemoReq] = useState<SupRequest | null>(null);
 
   const say = useCallback((msg: string) => {
     setNotice(msg);
@@ -91,33 +89,6 @@ export default function MyTeamPage() {
       setTaskTo(data.members[1]?.id ?? data.members[0]?.id ?? "");
   }, [data, taskTo]);
 
-  // supervisor request status (demo store, your backend friend replaces it later)
-  useEffect(() => {
-    const teamId = data?.team?.id;
-    if (!teamId) return;
-    const sync = () => setDemoReq(readRequestFor(teamId));
-    sync();
-    const t = setInterval(sync, 3000);
-    return () => clearInterval(t);
-  }, [data?.team?.id]);
-
-  // a project that already has a supervisor chosen counts as a pending request
-  useEffect(() => {
-    if (!data?.isLead || !data.team || !data.project?.supervisor) return;
-    if (readRequestFor(data.team.id)) return;
-    sendRequest({
-      teamId: data.team.id,
-      teamName: data.team.name,
-      project: data.project.title,
-      description: data.project.description,
-      lead: data.members.find((m) => m.isLead)?.name ?? "",
-      members: data.members.map((m) => m.name),
-      supervisorId: "",
-      supervisorName: data.project.supervisor,
-    });
-    setDemoReq(readRequestFor(data.team.id));
-  }, [data]);
-
   // one wrapper for every mutation: call API -> reload -> toast
   const run = async (key: string, fn: () => Promise<unknown>, okMsg: string) => {
     if (busy) return;
@@ -139,8 +110,7 @@ export default function MyTeamPage() {
   const { team, members, joinRequests: requests, invites, tasks, project } = data;
   const spots = team.maxSize - members.length;
   const activeInvites = invites.filter((i) => !i.expired).length;
-  const supStatus =
-    demoReq?.status ?? team.supervisorStatus ?? (project?.status === "APPROVED" ? "ACCEPTED" : project?.supervisor ? "PENDING" : "NONE");
+  const supStatus = team.supervisorStatus ?? "NONE";
   const canPick = isLead && (supStatus === "NONE" || supStatus === "DECLINED");
 
   const accept = (r: JoinReq) =>
@@ -191,8 +161,7 @@ export default function MyTeamPage() {
         description: pDesc,
         supervisorId: pSupervisorId || undefined,
       });
-      await refresh(); // /api/me/state -> stage becomes 3
-      router.push("/project");
+      window.location.assign("/project"); // full load, so the new stage is read first
     } catch (e) {
       say(e instanceof Error ? e.message : "Could not create the project");
       setBusy(null);
@@ -202,19 +171,14 @@ export default function MyTeamPage() {
   const sendSupervisorRequest = () => {
     const s = supervisors.find((x) => x.id === newSupId);
     if (!s) return say("Choose a supervisor first");
-    sendRequest({
-      teamId: team.id,
-      teamName: team.name,
-      project: project?.title ?? "",
-      description: project?.description ?? "",
-      lead: members.find((m) => m.isLead)?.name ?? "",
-      members: members.map((m) => m.name),
-      supervisorId: s.id,
-      supervisorName: s.name,
-    });
-    setDemoReq(readRequestFor(team.id));
-    setNewSupId("");
-    say(`Request sent to ${s.name}`);
+    run(
+      "sup",
+      async () => {
+        await api("/api/teams/mine/supervisor-request", "POST", { supervisorId: s.id });
+        setNewSupId("");
+      },
+      `Request sent to ${s.name}`
+    );
   };
 
   const stats = [
@@ -385,8 +349,11 @@ export default function MyTeamPage() {
                 </div>
                 {supStatus === "DECLINED" && (
                   <p className="text-xs text-muted-foreground mb-2">
-                    {demoReq?.supervisorName ?? "This supervisor"} declined{demoReq?.reason ? `: ${demoReq.reason}` : ""}. Choose another one.
+                    {project.requestedSupervisor ?? "This supervisor"} declined{project.declineReason ? `: ${project.declineReason}` : ""}. Choose another one.
                   </p>
+                )}
+                {supStatus === "PENDING" && project.requestedSupervisor && (
+                  <p className="text-xs text-muted-foreground mb-2">Waiting for {project.requestedSupervisor} to answer.</p>
                 )}
                 {canPick && (
                   <div className="flex flex-col gap-2">
