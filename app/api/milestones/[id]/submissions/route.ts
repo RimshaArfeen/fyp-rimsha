@@ -3,6 +3,7 @@ import path from "path";
 import { prisma } from "../../../../../lib/prisma";
 import { handle, HttpError, requireUser, requireMilestoneAccess } from "../../../../../lib/api";
 import { saveFile } from "../../../../../lib/storage";
+import { assertPhase } from "../../../../../lib/cycle";
 
 export const runtime = "nodejs";
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -14,6 +15,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const user = await requireUser();
     const { milestone, isMember } = await requireMilestoneAccess(id, user);
     if (!isMember) throw new HttpError(403, "Only team members can submit");
+    await assertPhase("RUNNING");
     if (milestone.status === "approved") throw new HttpError(409, "This milestone is already approved");
 
     const latest = await prisma.submission.findFirst({ where: { milestoneId: id }, orderBy: { createdAt: "desc" } });

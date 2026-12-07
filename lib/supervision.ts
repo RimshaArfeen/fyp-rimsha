@@ -2,6 +2,7 @@
 // One place for every rule about who supervises which project.
 import { prisma } from "./prisma";
 import { HttpError } from "./api";
+import { assertPhase } from "./cycle";
 
 /** The teacher must be active, approved for the cycle and below capacity. */
 export async function assertSupervisorAvailable(supervisorId: string, cycleId: string) {
@@ -25,6 +26,7 @@ export async function assertSupervisorAvailable(supervisorId: string, cycleId: s
 
 /** Team lead asks a supervisor. The project must not already be approved. */
 export async function requestSupervisor(teamId: string, supervisorId: string) {
+  await assertPhase("TEAM_FORMATION", "SUPERVISOR_REVIEW");
   const project = await prisma.project.findUnique({ where: { teamId } });
   if (!project) throw new HttpError(409, "Create the project first");
   if (project.status === "APPROVED")

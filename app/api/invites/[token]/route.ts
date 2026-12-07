@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "../../../../lib/prisma";
 import { handle, HttpError, parse, requireUser } from "../../../../lib/api";
 import { hashToken, inviteActionSchema } from "../../../../lib/invites";
-import { assertTeamsOpen } from "../../../../lib/cycle";
+import { assertPhase, assertTeamsOpen } from "../../../../lib/cycle";
 import { approveProject } from "../../../../lib/supervision";
 
 type Ctx = { params: Promise<{ token: string }> };
@@ -63,6 +63,7 @@ export async function POST(req: Request, { params }: Ctx) {
     }
 
     if (invite.role === "SUPERVISOR") {
+      await assertPhase("SUPERVISOR_REVIEW");
       if (!invite.team.project) throw new HttpError(409, "The team has no project yet");
       await approveProject(invite.team.project.id, me.id);
       await prisma.invite.update({ where: { id: invite.id }, data: { status: "accepted", inviteeId: me.id } });

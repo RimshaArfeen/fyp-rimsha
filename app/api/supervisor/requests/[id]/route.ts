@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../../../../../lib/prisma";
 import { handle, HttpError, parse, requireUser, assertObjectId } from "../../../../../lib/api";
 import { approveProject } from "../../../../../lib/supervision";
+import { assertPhase } from "../../../../../lib/cycle";
 
 const bodySchema = z
   .object({
@@ -30,6 +31,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (request.supervisorId !== me.id) throw new HttpError(403, "This request is not addressed to you");
     if (request.status !== "PENDING") throw new HttpError(409, "This request was already answered");
     if (!request.project.cycle.isActive) throw new HttpError(409, "This cycle is closed");
+    await assertPhase("SUPERVISOR_REVIEW");
 
     if (decision === "ACCEPTED") {
       await approveProject(request.projectId, me.id);

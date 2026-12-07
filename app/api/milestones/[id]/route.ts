@@ -7,6 +7,7 @@ import {
 } from "../../../../lib/api";
 import { milestoneUpdateSchema } from "../../../../lib/validations";
 import { toDay, dayKey } from "../../../../lib/format";
+import { assertPhase } from "../../../../lib/cycle";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -14,6 +15,7 @@ async function load(id: string) {
      assertObjectId(id, "Milestone");
      const user = await requireUser();
      const { team, project } = await requireLeadProject(user);
+     await assertPhase("RUNNING");
      const milestone = await prisma.milestone.findUnique({ where: { id } });
      if (!milestone || milestone.projectId !== project.id) throw new HttpError(404, "Milestone not found");
      return { team, project, milestone };
