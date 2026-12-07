@@ -10,6 +10,7 @@ import {
   assertObjectId,
 } from "../../../../../lib/api";
 import { assertSupervisorAvailable } from "../../../../../lib/supervision";
+import { assertPhase } from "../../../../../lib/cycle";
 
 const Body = z.object({
   title: z.string().trim().min(3).max(140),
@@ -21,6 +22,7 @@ export async function POST(req: Request) {
   return handle(async () => {
     const me = await requireUser("student");
     const { title, description, supervisorId } = parse(Body, await req.json());
+    await assertPhase("TEAM_FORMATION", "SUPERVISOR_REVIEW");
 
     const m = await prisma.teamMember.findFirst({
       where: { userId: me.id, cycle: { isActive: true } },

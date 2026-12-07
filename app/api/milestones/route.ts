@@ -7,6 +7,7 @@ import {
 } from "../../../lib/api";
 import { milestoneCreateSchema } from "../../../lib/validations";
 import { toDay } from "../../../lib/format";
+import { assertPhase } from "../../../lib/cycle";
 
 const MAX_MILESTONES = 30;
 
@@ -14,6 +15,7 @@ export async function POST(req: Request) {
   return handle(async () => {
     const user = await requireUser();
     const { team, project } = await requireLeadProject(user);
+    await assertPhase("RUNNING");
     const input = parse(milestoneCreateSchema, await req.json().catch(() => null));
 
     if ((await prisma.milestone.count({ where: { projectId: project.id } })) >= MAX_MILESTONES)

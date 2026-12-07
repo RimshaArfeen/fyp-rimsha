@@ -59,7 +59,8 @@ async function main() {
   const cycle = await prisma.cycle.create({
     data: {
       name: "FYP 2026",
-      phase: "RUNNING",
+      // SEED_PHASE=TEAM_FORMATION npm run db:seed  → to demo team joining; default keeps the full demo
+      phase: process.env.SEED_PHASE ?? "RUNNING",
       applicationDeadline: day(-60),
       teamFormationDeadline: day(-30),
       supervisorReviewDeadline: day(30),

@@ -12,6 +12,7 @@ const Create = z.object({
 });
 const Update = z.object({ action: z.enum(["advance", "end"]) });
 const ORDER = ["APPLICATIONS", "TEAM_FORMATION", "SUPERVISOR_REVIEW", "RUNNING"] as const;
+const MIN_TEAM_SIZE = 2;
 
 export async function POST(req: Request) {
   return handle(async () => {
@@ -42,6 +43,20 @@ export async function PATCH(req: Request) {
 
     const next = ORDER[ORDER.indexOf(cycle.phase as (typeof ORDER)[number]) + 1];
     if (!next) throw new HttpError(409, "The cycle is already in its last phase");
+
+    // Teams are locked when team formation ends, so every team must be real by then.
+    if (cycle.phase === "TEAM_FORMATION") {
+      const teams = await prisma.team.findMany({
+        where: { cycleId: cycle.id },
+        select: { name: true, _count: { select: { members: true } } },
+      });
+      const small = teams.filter((t) => t._count.members < MIN_TEAM_SIZE);
+      if (small.length)
+        throw new HttpError(
+          409,
+          `Every team needs at least ${MIN_TEAM_SIZE} members. Fix: ${small.map((t) => t.name).join(", ")}`
+        );
+    }
     await prisma.$transaction([
       prisma.cycle.update({ where: { id: cycle.id }, data: { phase: next } }),
       // team formation just ended: lock the teams

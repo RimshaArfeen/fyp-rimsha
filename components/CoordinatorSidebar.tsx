@@ -2,12 +2,26 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { LayoutDashboard, LogOut } from "lucide-react";
+import { KeyRound, LayoutDashboard, LogOut, Users } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
+
+function NavItem({ href, label, icon: Icon, active }: { href: string; label: string; icon: LucideIcon; active: boolean }) {
+  return (
+    <Link
+      href={href}
+      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+        active ? "bg-black/20 text-white" : "text-white/70 hover:bg-white/10"
+      }`}
+    >
+      <Icon size={18} />
+      {label}
+    </Link>
+  );
+}
 
 export default function CoordinatorSidebar() {
   const pathname = usePathname();
-  const active = pathname === "/coordinator";
 
   return (
     <aside className="scrollbar-sidebar sticky top-0 flex h-screen w-64 shrink-0 flex-col overflow-y-auto bg-primary text-primary-foreground">
@@ -23,15 +37,9 @@ export default function CoordinatorSidebar() {
       </div>
 
       <nav className="flex-1 space-y-1 p-3">
-        <Link
-          href="/coordinator"
-          className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-            active ? "bg-black/20 text-white" : "text-white/70 hover:bg-white/10"
-          }`}
-        >
-          <LayoutDashboard size={18} />
-          Dashboard
-        </Link>
+        <NavItem href="/coordinator" label="Dashboard" icon={LayoutDashboard} active={pathname === "/coordinator"} />
+        <NavItem href="/coordinator/users" label="Users & teams" icon={Users} active={pathname.startsWith("/coordinator/users")} />
+        <NavItem href="/account/password" label="Change password" icon={KeyRound} active={false} />
       </nav>
 
       <div className="border-t border-white/10 p-3">
