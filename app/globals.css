@@ -1,74 +1,87 @@
 @import "tailwindcss";
 
 @theme {
-  /* Brand Colors (Extracted from UI Dashboard Image) */
-  --color-primary: #3c5a53; /* Dark Slate Teal Sidebar/Card Background */
-  --color-primary-hover: #2e4741;
+  /* Palette: #0A0F14  #0F3D3E  #2E6F73  #7FB3B8  #EADCC8  #C6601F */
+  --color-primary: #0f3d3e; /* Deep teal: hero, main buttons */
+  --color-primary-hover: #0a2c2d;
   --color-primary-foreground: #ffffff;
 
-  --color-secondary: #d9a726; /* Warm Ochre/Gold Accent */
-  --color-secondary-hover: #be921f;
+  --color-secondary: #b2541a; /* Burnt orange (a shade darker than #C6601F so text stays readable) */
+  --color-secondary-hover: #96460f;
   --color-secondary-foreground: #ffffff;
 
-  /* Surfaces & Text (Light Mode) */
-  --color-background: #e2eeec; /* Soft Light Mint Page Background */
-  --color-foreground: #1e2d2a; /* Deep Teal Charcoal Text */
+  /* Surfaces & Text (Light Mode): warm cream from #EADCC8 */
+  --color-background: #f6f0e5;
+  --color-foreground: #0a0f14;
 
-  --color-card: #ffffff; /* Crisp White Main Dashboard Cards */
-  --color-card-foreground: #1e2d2a;
+  --color-card: #fffdf9;
+  --color-card-foreground: #0a0f14;
 
-  --color-popover: #3c5a53; /* Tooltip/Popover Background */
+  --color-popover: #0f3d3e;
   --color-popover-foreground: #ffffff;
 
-  --color-muted: #f2f7f6; /* Very Light Tinted Neutral */
-  --color-muted-foreground: #6e8580; /* Subtle Slate Gray-Green Text */
+  /* Sidebar: calm deep teal with the cream as its accent */
+  --color-sidebar: #0f3d3e;
+  --color-sidebar-foreground: #ffffff;
+  --color-sidebar-accent: #eadcc8;
 
-  --color-accent: #eaf2f0; /* Hover State Accent Background */
-  --color-accent-foreground: #1e2d2a;
+  --color-muted: #efe6d6;
+  --color-muted-foreground: #55686a;
 
-  --color-border: #d3e0dd; /* Clean Low-Contrast Divider Line */
-  --color-input: #d3e0dd;
-  --color-ring: #3c5a53;
+  --color-accent: #e5ecea; /* Hover background: faint teal tint */
+  --color-accent-foreground: #0a0f14;
 
-  /* Status Indicators & Chart Highlights */
-  --color-success: #11a2a4; /* Bright Teal Accent */
+  --color-border: #ddd0bb;
+  --color-input: #ddd0bb;
+  --color-ring: #2e6f73;
+
+  /* Status colors stay green / gold / red so approve, warn and reject keep their meaning */
+  --color-success: #15803d;
   --color-success-foreground: #ffffff;
 
-  --color-warning: #d9a726; /* Gold Badge/Pill Background */
-  --color-warning-foreground: #ffffff;
+  --color-warning: #d9a726;
+  --color-warning-foreground: #0a0f14;
 
-  --color-destructive: #d9534f;
+  --color-destructive: #b3312d;
   --color-destructive-foreground: #ffffff;
 
-  --radius-custom: 0.75rem; /* Matches the soft rounded design in image */
+  --radius-custom: 0.75rem;
 }
 
 /* Dark Mode Overrides */
 [data-theme='dark'] {
-  --color-background: #182422; /* Deep Charcoal Teal Page Background */
-  --color-foreground: #e2eeec; /* Light Mint Text */
+  --color-background: #0a0f14;
+  --color-foreground: #efe6d8;
 
-  --color-card: #273834; /* Dark Teal Surface Card */
-  --color-card-foreground: #e2eeec;
+  --color-card: #101a22;
+  --color-card-foreground: #efe6d8;
 
-  --color-popover: #1b2826;
-  --color-popover-foreground: #e2eeec;
+  --color-popover: #070b0f;
+  --color-popover-foreground: #efe6d8;
 
-  --color-muted: #314440;
-  --color-muted-foreground: #9db2ad;
+  --color-sidebar: #070d11;
 
-  --color-accent: #354a46;
-  --color-accent-foreground: #e2eeec;
+  --color-muted: #17252c;
+  --color-muted-foreground: #9db8ba;
 
-  --color-border: #3b524d;
-  --color-input: #3b524d;
-  --color-ring: #d9a726;
+  --color-accent: #1a3438;
+  --color-accent-foreground: #efe6d8;
 
-  --color-primary: #3c5a53;
-  --color-primary-hover: #4a6d65;
+  --color-border: #234045;
+  --color-input: #234045;
+  --color-ring: #7fb3b8;
 
-  --color-secondary: #d9a726;
-  --color-secondary-hover: #e5b331;
+  --color-primary: #2e6f73;
+  --color-primary-hover: #3d8589;
+
+  --color-secondary: #e8833a;
+  --color-secondary-hover: #f0985a;
+  --color-secondary-foreground: #0a0f14;
+
+  --color-success: #4ade80;
+  --color-success-foreground: #052e16;
+  --color-destructive: #f87171;
+  --color-destructive-foreground: #2a0606;
 }
 
 @layer base {
@@ -89,14 +102,14 @@
   color: var(--color-card-foreground);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-custom);
-  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.03), 0 2px 4px -2px rgb(0 0 0 / 0.03);
+  box-shadow: 0 4px 6px -1px rgb(10 15 20 / 0.06), 0 2px 4px -2px rgb(10 15 20 / 0.06);
   transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .badge-approved {
-  background-color: #11a2a4;
-  color: #ffffff;
-  border: 1px solid #0d888a;
+  background-color: var(--color-success);
+  color: var(--color-success-foreground);
+  border: 1px solid var(--color-success);
   padding: 0.125rem 0.625rem;
   border-radius: 9999px;
   font-size: 0.75rem;
@@ -104,9 +117,9 @@
 }
 
 .badge-pending {
-  background-color: #d9a726;
-  color: #ffffff;
-  border: 1px solid #be921f;
+  background-color: var(--color-warning);
+  color: var(--color-warning-foreground);
+  border: 1px solid var(--color-warning);
   padding: 0.125rem 0.625rem;
   border-radius: 9999px;
   font-size: 0.75rem;
@@ -114,9 +127,9 @@
 }
 
 .badge-revision {
-  background-color: #3c5a53;
-  color: #ffffff;
-  border: 1px solid #2e4741;
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+  border: 1px solid var(--color-primary-hover);
   padding: 0.125rem 0.625rem;
   border-radius: 9999px;
   font-size: 0.75rem;
@@ -166,5 +179,5 @@
 }
 
 [data-theme='dark'] .text-primary {
-  color: var(--color-secondary);
+  color: #7fb3b8;
 }

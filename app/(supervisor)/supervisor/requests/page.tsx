@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Inbox, Clock, CheckCircle2, XCircle, ChevronDown, Users } from "lucide-react";
 import Badge from "../../../../components/project-dashboard/ui/Badge";
 import CountUp from "../../../../components/student/CountUp";
+import ConfirmDialog from "../../../../components/ui/ConfirmDialog";
 import { api } from "../../../../lib/api-client";
 
 type ReqStatus = "PENDING" | "ACCEPTED" | "DECLINED";
@@ -25,19 +26,9 @@ const tabs: { key: ReqStatus | "ALL"; label: string }[] = [
 const badgeFor = (s: ReqStatus) => (s === "ACCEPTED" ? "approved" : s === "DECLINED" ? "revision" : "pending");
 const labelFor = (s: ReqStatus) => s.charAt(0) + s.slice(1).toLowerCase();
 
-const inputCls =
-  "w-full px-4 py-2.5 border border-border rounded-lg bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring";
-
-function RequestCard({ r, onDecide }: { r: TeamRequest; onDecide: (id: string, s: "ACCEPTED" | "DECLINED", reason: string) => void }) {
+function RequestCard({ r, onDecide }: { r: TeamRequest; onDecide: (id: string, s: "ACCEPTED" | "DECLINED", reason: string) => void | Promise<void> }) {
   const [open, setOpen] = useState(false);
-  const [declining, setDeclining] = useState(false);
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
-
-  const decline = () => {
-    if (!reason.trim()) return setError("Write a short reason so the team can pick another supervisor.");
-    onDecide(r.id, "DECLINED", reason.trim());
-  };
+  const [dialog, setDialog] = useState<"accept" | "decline" | null>(null);
 
   return (
     <li className="pop lift card-surface p-5 flex flex-col gap-4">
@@ -89,43 +80,53 @@ function RequestCard({ r, onDecide }: { r: TeamRequest; onDecide: (id: string, s
         <p className="text-sm"><span className="text-muted-foreground">Your reason: </span>{r.reason}</p>
       )}
 
-      {r.status === "PENDING" && !declining && (
-        <div className="flex gap-2 justify-end">
+      {r.status === "PENDING" && (
+        <div className="flex gap-3 justify-end">
           <button
-            onClick={() => setDeclining(true)}
-            className="px-4 py-2 rounded-lg border border-border text-sm hover:bg-accent transition"
+            onClick={() => setDialog("decline")}
+            className="px-5 py-2.5 rounded-lg border-2 border-destructive text-destructive text-sm font-semibold hover:bg-destructive/10 transition"
           >
             Decline
           </button>
           <button
-            onClick={() => onDecide(r.id, "ACCEPTED", "")}
-            className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary-hover hover:scale-105 transition"
+            onClick={() => setDialog("accept")}
+            className="px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary-hover transition"
           >
             Accept team
           </button>
         </div>
       )}
 
-      {r.status === "PENDING" && declining && (
-        <div className="fade-up flex flex-col gap-3">
-          <textarea
-            className={inputCls}
-            rows={2}
-            maxLength={500}
-            placeholder="Why are you declining? (the team will see this)"
-            value={reason}
-            onChange={(e) => { setReason(e.target.value); setError(""); }}
-          />
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          <div className="flex gap-2 justify-end">
-            <button onClick={() => { setDeclining(false); setError(""); }} className="px-4 py-2 rounded-lg border border-border text-sm hover:bg-accent transition">
-              Cancel
-            </button>
-            <button onClick={decline} className="px-4 py-2 rounded-lg bg-destructive text-white text-sm font-medium hover:opacity-90 transition">
-              Confirm decline
-            </button>
-          </div>
-        </div>
+      {dialog === "accept" && (
+        <ConfirmDialog
+          tone="success"
+          title={`Accept ${r.teamName}?`}
+          subtitle={r.projectTitle}
+          confirmLabel="Yes, accept team"
+          onConfirm={() => onDecide(r.id, "ACCEPTED", "")}
+          onClose={() => setDialog(null)}
+        >
+          You become the supervisor of this project. The coordinator&apos;s milestones are added to it automatically, and the team will see your decision.
+        </ConfirmDialog>
+      )}
+
+      {dialog === "decline" && (
+        <ConfirmDialog
+          tone="danger"
+          title={`Decline ${r.teamName}?`}
+          subtitle={r.projectTitle}
+          confirmLabel="Decline team"
+          reason={{
+            label: "Why are you declining? (the team will see this)",
+            placeholder: "A short reason helps the team choose another supervisor.",
+            required: true,
+            maxLength: 500,
+          }}
+          onConfirm={(reason) => onDecide(r.id, "DECLINED", reason)}
+          onClose={() => setDialog(null)}
+        >
+          The team will be told, and they can send their request to another supervisor.
+        </ConfirmDialog>
       )}
 
       {r.status === "ACCEPTED" && (

@@ -5,6 +5,7 @@ import { Search, Users, X, Send, Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useStage } from "../../../lib/stage";
 import { api } from "../../../lib/api-client";
+import Modal from "../../../components/project-dashboard/ui/Modal";
 
 type Team = {
   id: string;
@@ -36,6 +37,9 @@ export default function FindTeamsPage() {
   const [selected, setSelected] = useState<Team | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  // errors shown inside the popup, because the toast would be hidden behind it
+  const [createError, setCreateError] = useState("");
+  const [joinError, setJoinError] = useState("");
 
   // create-team popup
   const [createOpen, setCreateOpen] = useState(false);
@@ -82,7 +86,7 @@ export default function FindTeamsPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setSelected(null); setCreateOpen(false); }
+      if (e.key === "Escape") { setSelected(null); setCreateOpen(false); setCreateError(""); setJoinError(""); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -91,13 +95,16 @@ export default function FindTeamsPage() {
   const joinTeam = async (t: Team) => {
     if (busy || requested.length > 0) return;
     setBusy(`join-${t.id}`);
+    setJoinError("");
     try {
       await api(`/api/teams/${t.id}/join-requests`, "POST", {});
       setRequested([t.id]);
       setSelected(null);
       say(`Request sent to ${t.name}. Wait for the team lead to accept.`);
     } catch (e) {
-      say(e instanceof Error ? e.message : "Could not send the request");
+      const msg = e instanceof Error ? e.message : "Could not send the request";
+      setJoinError(msg);
+      say(msg);
     } finally {
       setBusy(null);
     }
@@ -119,8 +126,9 @@ export default function FindTeamsPage() {
 
   const createTeam = async () => {
     if (busy) return;
-    if (cName.trim().length < 2) return say("Team name is too short");
+    if (cName.trim().length < 2) return setCreateError("Team name is too short");
     setBusy("create");
+    setCreateError("");
     try {
       await api("/api/teams", "POST", {
         name: cName.trim(),
@@ -131,7 +139,7 @@ export default function FindTeamsPage() {
       await refresh();
       router.push("/my-team");
     } catch (e) {
-      say(e instanceof Error ? e.message : "Could not create the team");
+      setCreateError(e instanceof Error ? e.message : "Could not create the team");
       setBusy(null);
     }
   };
@@ -313,17 +321,16 @@ export default function FindTeamsPage() {
 
       {/* Details popup */}
       {selected && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setSelected(null)}>
-          <div className="pop card-surface w-full max-w-lg p-6 relative max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => setSelected(null)} aria-label="Close" className="absolute top-4 right-4 text-muted-foreground hover:text-foreground transition">
-              <X className="w-5 h-5" />
-            </button>
-            <h2 className="text-xl font-semibold">{selected.name}</h2>
-            <p className="text-secondary font-medium mb-3">{selected.project}</p>
-            <p className="text-sm text-muted-foreground mb-4">{selected.description || "No description yet."}</p>
+        <Modal
+          title={selected.name}
+          subtitle={selected.project}
+          onClose={() => { setSelected(null); setJoinError(""); }}
+        >
+          <p className="text-sm text-muted-foreground">{selected.description || "No description yet."}</p>
 
+          <div>
             <p className="text-xs text-muted-foreground mb-2">Members ({selected.members.length}/{selected.maxMembers})</p>
-            <ul className="flex flex-col gap-2 mb-4">
+            <ul className="flex flex-col gap-2">
               {selected.members.map((m, idx) => (
                 <li key={`${m}-${idx}`} className="flex items-center gap-3">
                   <div className={`w-9 h-9 rounded-full bg-primary text-primary-foreground text-sm font-semibold flex items-center justify-center ${m === selected.lead ? "ring-2 ring-secondary" : ""}`}>{m.charAt(0)}</div>
@@ -334,71 +341,80 @@ export default function FindTeamsPage() {
                 </li>
               ))}
             </ul>
+          </div>
 
+          <div>
             <p className="text-xs text-muted-foreground mb-2">Skills they use</p>
-            <div className="flex flex-wrap gap-2 mb-5">
+            <div className="flex flex-wrap gap-2">
               {selected.skills.length === 0 && <span className="text-xs text-muted-foreground">Not added yet</span>}
               {selected.skills.map((s) => (<span key={s} className="text-xs px-2 py-1 rounded-full bg-accent text-primary">{s}</span>))}
             </div>
-            <RequestButton team={selected} full />
           </div>
-        </div>
+
+          {joinError && (
+            <p role="alert" className="rounded-lg border-2 border-destructive bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">
+              {joinError}
+            </p>
+          )}
+          <RequestButton team={selected} full />
+        </Modal>
       )}
 
       {/* Create team popup */}
       {createOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setCreateOpen(false)}>
-          <div className="pop card-surface w-full max-w-lg p-6 relative max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => setCreateOpen(false)} aria-label="Close" className="absolute top-4 right-4 text-muted-foreground hover:text-foreground transition">
-              <X className="w-5 h-5" />
-            </button>
-            <h2 className="text-xl font-semibold mb-1">Create your team</h2>
-            <p className="text-sm text-muted-foreground mb-5">You will become the Team Lead. You can accept members and pick a supervisor after this.</p>
-
-            <div className="flex flex-col gap-4">
-              <div>
-                <label className="text-sm font-medium mb-1.5 block">Team name <span className="text-red-600">*</span></label>
-                <input className={inputCls} placeholder="e.g. Team Alpha" value={cName} onChange={(e) => setCName(e.target.value)} />
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1.5 block">Short description</label>
-                <textarea rows={3} className={inputCls} placeholder="What will your team build?" value={cDesc} onChange={(e) => setCDesc(e.target.value)} />
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1.5 block">Team size</label>
-                <select className={inputCls} value={cSize} onChange={(e) => setCSize(Number(e.target.value))}>
-                  <option value={4}>4 members</option>
-                  <option value={5}>5 members</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-1.5 block">Skills your team uses</label>
-                <div className="flex flex-wrap gap-2">
-                  {skillOptions.map((s) => {
-                    const on = cSkills.includes(s);
-                    return (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => toggleSkill(s)}
-                        className={`px-3 py-1 rounded-full text-xs transition ${on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-accent"}`}
-                      >
-                        {s}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <button
-                onClick={createTeam}
-                disabled={busy === "create"}
-                className="px-4 py-2.5 rounded-lg bg-secondary text-secondary-foreground text-sm font-medium hover:scale-105 transition disabled:opacity-60"
-              >
-                {busy === "create" ? "Creating..." : "Create team"}
-              </button>
+        <Modal
+          title="Create your team"
+          subtitle="You will become the Team Lead. You can accept members and pick a supervisor after this."
+          onClose={() => { setCreateOpen(false); setCreateError(""); }}
+        >
+          <div className="flex flex-col gap-4">
+            {createError && (
+              <p role="alert" className="rounded-lg border-2 border-destructive bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">
+                {createError}
+              </p>
+            )}
+            <div>
+              <label className="text-sm font-medium mb-1.5 block">Team name <span className="text-red-600">*</span></label>
+              <input className={inputCls} placeholder="e.g. Team Alpha" value={cName} onChange={(e) => { setCName(e.target.value); setCreateError(""); }} />
             </div>
+            <div>
+              <label className="text-sm font-medium mb-1.5 block">Short description</label>
+              <textarea rows={3} className={inputCls} placeholder="What will your team build?" value={cDesc} onChange={(e) => setCDesc(e.target.value)} />
+            </div>
+            <div>
+              <label className="text-sm font-medium mb-1.5 block">Team size</label>
+              <select className={inputCls} value={cSize} onChange={(e) => setCSize(Number(e.target.value))}>
+                <option value={4}>4 members</option>
+                <option value={5}>5 members</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-sm font-medium mb-1.5 block">Skills your team uses</label>
+              <div className="flex flex-wrap gap-2">
+                {skillOptions.map((s) => {
+                  const on = cSkills.includes(s);
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => toggleSkill(s)}
+                      className={`px-3 py-1 rounded-full text-xs transition ${on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-accent"}`}
+                    >
+                      {s}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <button
+              onClick={createTeam}
+              disabled={busy === "create"}
+              className="px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary-hover transition disabled:opacity-60"
+            >
+              {busy === "create" ? "Creating..." : "Create team"}
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );
