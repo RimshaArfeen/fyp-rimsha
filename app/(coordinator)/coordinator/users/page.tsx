@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Copy, Check } from "lucide-react";
 import Loader from "../../../../components/Loader";
+import ConfirmDialog from "../../../../components/ui/ConfirmDialog";
+import Modal from "../../../../components/project-dashboard/ui/Modal";
 import { api } from "../../../../lib/api-client";
 
 type AppStatus = "pending" | "approved" | "rejected";
@@ -34,6 +37,8 @@ export default function UsersPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [temp, setTemp] = useState<{ name: string; password: string } | null>(null);
+  const [ask, setAsk] = useState<{ user: UserRow; kind: "deactivate" | "activate" | "reset" } | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const say = (msg: string) => {
     setNotice(msg);
@@ -86,21 +91,23 @@ export default function UsersPage() {
 
   const toggleActive = (u: UserRow) => {
     const action = u.isActive ? "deactivate" : "activate";
-    if (!window.confirm(`${u.isActive ? "Deactivate" : "Activate"} ${u.name}?`)) return;
-    run(() => api(`/api/coordinator/users/${u.id}`, "PATCH", { action }), `${u.name} ${action}d`);
+    return run(() => api(`/api/coordinator/users/${u.id}`, "PATCH", { action }), `${u.name} ${action}d`);
   };
 
+  // the dialog shows an error inside itself if this throws
   const resetPassword = async (u: UserRow) => {
-    if (!window.confirm(`Reset the password of ${u.name}? Their old password stops working.`)) return;
-    if (busy) return;
-    setBusy(true);
+    const r = await api<{ tempPassword: string }>(`/api/coordinator/users/${u.id}`, "PATCH", { action: "reset-password" });
+    setCopied(false);
+    setTemp({ name: u.name, password: r.tempPassword });
+  };
+
+  const copyPassword = async () => {
+    if (!temp) return;
     try {
-      const r = await api<{ tempPassword: string }>(`/api/coordinator/users/${u.id}`, "PATCH", { action: "reset-password" });
-      setTemp({ name: u.name, password: r.tempPassword });
-    } catch (e) {
-      say(e instanceof Error ? e.message : "Something went wrong");
-    } finally {
-      setBusy(false);
+      await navigator.clipboard.writeText(temp.password);
+      setCopied(true);
+    } catch {
+      say("Could not copy. Select the password and copy it by hand.");
     }
   };
 
@@ -114,14 +121,46 @@ export default function UsersPage() {
       <h1 className="text-2xl font-bold">Users &amp; teams</h1>
 
       {temp && (
-        <div role="alert" className="card-surface p-5 flex flex-col gap-2 border border-secondary">
-          <p className="text-sm">
-            New temporary password for <strong>{temp.name}</strong>. It is shown only once. Send it to them and ask them to
-            change it at <code>/account/password</code>.
+        <Modal title="Temporary password ready" subtitle={`For ${temp.name}`} tone="warning" onClose={() => setTemp(null)}>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            This is shown <strong className="text-foreground">only once</strong>. Send it to them and ask them to change it at{" "}
+            <code>/account/password</code> after signing in.
           </p>
-          <code className="text-lg font-mono select-all">{temp.password}</code>
-          <button className={`${outline} w-fit`} onClick={() => setTemp(null)}>Done</button>
-        </div>
+          <div className="flex items-center gap-3 rounded-xl border-2 border-dashed border-warning bg-muted p-4">
+            <code className="flex-1 select-all break-all text-xl font-mono font-semibold">{temp.password}</code>
+            <button
+              type="button"
+              onClick={copyPassword}
+              className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-accent"
+            >
+              {copied ? <><Check className="h-4 w-4" /> Copied</> : <><Copy className="h-4 w-4" /> Copy</>}
+            </button>
+          </div>
+          <div className="flex justify-end border-t border-border pt-5">
+            <button type="button" onClick={() => setTemp(null)} className="min-w-36 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover">
+              I have saved it
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {ask && (
+        <ConfirmDialog
+          tone={ask.kind === "activate" ? "success" : ask.kind === "deactivate" ? "danger" : "warning"}
+          title={
+            ask.kind === "reset" ? `Reset password for ${ask.user.name}?`
+              : ask.kind === "deactivate" ? `Deactivate ${ask.user.name}?`
+              : `Activate ${ask.user.name}?`
+          }
+          subtitle={ask.user.email}
+          confirmLabel={ask.kind === "reset" ? "Reset password" : ask.kind === "deactivate" ? "Deactivate" : "Activate"}
+          onConfirm={() => (ask.kind === "reset" ? resetPassword(ask.user) : toggleActive(ask.user))}
+          onClose={() => setAsk(null)}
+        >
+          {ask.kind === "reset" && "Their old password stops working right away. You will get a temporary password to send them."}
+          {ask.kind === "deactivate" && "They are signed out and cannot log in again until you activate them."}
+          {ask.kind === "activate" && "They can log in again."}
+        </ConfirmDialog>
       )}
 
       <section className="card-surface p-6">
@@ -167,8 +206,8 @@ export default function UsersPage() {
                         Reopen application
                       </button>
                     )}
-                    <button disabled={busy} className={outline} onClick={() => resetPassword(u)}>Reset password</button>
-                    <button disabled={busy} className={outline} onClick={() => toggleActive(u)}>{u.isActive ? "Deactivate" : "Activate"}</button>
+                    <button disabled={busy} className={outline} onClick={() => setAsk({ user: u, kind: "reset" })}>Reset password</button>
+                    <button disabled={busy} className={outline} onClick={() => setAsk({ user: u, kind: u.isActive ? "deactivate" : "activate" })}>{u.isActive ? "Deactivate" : "Activate"}</button>
                   </li>
                 ))}
               </ul>

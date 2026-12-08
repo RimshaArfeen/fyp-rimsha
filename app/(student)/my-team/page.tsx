@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useStage } from "../../../lib/stage";
 import { api } from "../../../lib/api-client";
 import InviteDialog from "../../../components/project-dashboard/InviteDialog";
+import ConfirmDialog from "../../../components/ui/ConfirmDialog";
 
 type Member = { id: string; name: string; email: string; skills: string[]; isLead: boolean };
 type JoinReq = { id: string; userId: string; name: string; skills: string[]; message: string | null };
@@ -118,11 +119,9 @@ export default function MyTeamPage() {
   const decline = (r: JoinReq) =>
     run(`req-${r.id}`, () => api(`/api/teams/mine/requests/${r.id}`, "PATCH", { action: "decline" }), `Declined ${r.name}`);
 
-  const removeMember = (m: Member) => {
-    if (confirmId !== m.id) return setConfirmId(m.id);
-    setConfirmId(null);
+  const removeMember = (m: Member) =>
     run(`rm-${m.id}`, () => api(`/api/teams/mine/members/${m.id}`, "DELETE"), `${m.name} removed from the team`);
-  };
+  const memberToRemove = members.find((m) => m.id === confirmId) ?? null;
 
   const cancelInvite = (i: InviteT) =>
     run(
@@ -262,12 +261,11 @@ export default function MyTeamPage() {
                   </div>
                   {isLead && !m.isLead && (
                     <button
-                      onClick={() => removeMember(m)}
-                      onBlur={() => setConfirmId(null)}
+                      onClick={() => setConfirmId(m.id)}
                       disabled={busy === `rm-${m.id}`}
-                      className={`text-xs px-3 py-1.5 rounded-lg transition disabled:opacity-50 ${confirmId === m.id ? "bg-primary text-primary-foreground" : "border border-border hover:bg-accent"}`}
+                      className="text-xs px-3 py-1.5 rounded-lg transition disabled:opacity-50 border border-destructive text-destructive hover:bg-destructive/10"
                     >
-                      {confirmId === m.id ? "Confirm?" : "Remove"}
+                      Remove
                     </button>
                   )}
                 </div>
@@ -512,6 +510,19 @@ export default function MyTeamPage() {
           )}
         </div>
       </div>
+
+      {memberToRemove && (
+        <ConfirmDialog
+          tone="danger"
+          title={`Remove ${memberToRemove.name}?`}
+          subtitle={team.name}
+          confirmLabel="Yes, remove"
+          onConfirm={async () => { await removeMember(memberToRemove); }}
+          onClose={() => setConfirmId(null)}
+        >
+          They will leave your team and a seat opens up. They can apply to join again later.
+        </ConfirmDialog>
+      )}
 
       {inviteOpen && (
         <InviteDialog

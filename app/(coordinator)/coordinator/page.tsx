@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronRight, Rocket, Trash2 } from "lucide-react";
 import Loader from "../../../components/Loader";
+import ConfirmDialog from "../../../components/ui/ConfirmDialog";
 import { api } from "../../../lib/api-client";
 
 type Phase = "APPLICATIONS" | "TEAM_FORMATION" | "SUPERVISOR_REVIEW" | "RUNNING";
@@ -21,6 +22,14 @@ const phases: { key: Phase; label: string }[] = [
   { key: "SUPERVISOR_REVIEW", label: "Supervisor review" },
   { key: "RUNNING", label: "Projects running" },
 ];
+type AppRow = Data["applications"][number];
+
+// what each phase change does, shown in the confirmation dialog
+const phaseNotes: Partial<Record<Phase, string>> = {
+  APPLICATIONS: "Applications close. Students can now create teams and join them.",
+  TEAM_FORMATION: "Teams are locked, and every team needs at least 2 members. Supervisors can start accepting requests.",
+  SUPERVISOR_REVIEW: "Supervisors can no longer accept or decline. Milestones and submissions open for the teams.",
+};
 const statusLabel: Record<SupStatus, string> = { NONE: "No supervisor", PENDING: "Pending", ACCEPTED: "Accepted", DECLINED: "Declined" };
 const statusBadge: Record<SupStatus, string> = { NONE: "badge-pending", PENDING: "badge-pending", ACCEPTED: "badge-approved", DECLINED: "badge-revision" };
 
@@ -36,7 +45,9 @@ export default function CoordinatorPage() {
   const [tab, setTab] = useState<"applications" | "teams" | "templates">("applications");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [confirmAction, setConfirmAction] = useState<"" | "advance" | "end">("");
+  const [cycleDialog, setCycleDialog] = useState<"" | "advance" | "end">("");
+  const [decide, setDecide] = useState<{ app: AppRow; kind: "approved" | "rejected" } | null>(null);
+  const [tplToDelete, setTplToDelete] = useState<{ id: string; title: string } | null>(null);
   const [name, setName] = useState(`FYP ${new Date().getFullYear()}`);
   const [deadline, setDeadline] = useState("");
   const [pick, setPick] = useState<Record<string, string>>({});
@@ -78,12 +89,9 @@ export default function CoordinatorPage() {
     }
   };
 
-  // these two cannot be undone, so they need a second click
-  const cycleAction = (action: "advance" | "end") => {
-    if (confirmAction !== action) return setConfirmAction(action);
-    setConfirmAction("");
+  // these two cannot be undone, so they open a confirmation dialog first
+  const cycleAction = (action: "advance" | "end") =>
     run("/api/coordinator/cycle", "PATCH", { action }, action === "end" ? "Cycle ended" : "Moved to the next phase");
-  };
 
   const toast = notice && (
     <div role="status" className="pop fixed top-6 right-6 z-50 bg-primary text-primary-foreground px-5 py-3 rounded-xl shadow-lg text-sm">{notice}</div>
@@ -128,8 +136,8 @@ export default function CoordinatorPage() {
           <h1 className="text-3xl font-bold">{cycle.name}</h1>
           <p className="text-sm opacity-80">Application deadline: {date(cycle.deadline)}</p>
         </div>
-        <button disabled={busy} onClick={() => cycleAction("end")} onBlur={() => setConfirmAction("")} className="self-center px-4 py-2 rounded-lg border border-white/30 text-sm">
-          {confirmAction === "end" ? "Confirm end?" : "End cycle"}
+        <button disabled={busy} onClick={() => setCycleDialog("end")} className="self-center px-4 py-2 rounded-lg border border-white/30 text-sm hover:bg-white/10 transition">
+          End cycle
         </button>
       </section>
 
@@ -142,8 +150,8 @@ export default function CoordinatorPage() {
           ))}
         </ol>
         {current < phases.length - 1 && (
-          <button disabled={busy} onClick={() => cycleAction("advance")} onBlur={() => setConfirmAction("")} className={`${primary} w-fit flex items-center gap-1`}>
-            {confirmAction === "advance" ? "Click again to confirm" : `Start ${phases[current + 1].label}`} <ChevronRight className="w-4 h-4" />
+          <button disabled={busy} onClick={() => setCycleDialog("advance")} className={`${primary} w-fit flex items-center gap-1`}>
+            Start {phases[current + 1].label} <ChevronRight className="w-4 h-4" />
           </button>
         )}
       </section>
@@ -175,8 +183,8 @@ export default function CoordinatorPage() {
                 </div>
                 {a.status === "pending" ? (
                   <>
-                    <button disabled={busy} className={outline} onClick={() => run(`/api/coordinator/applications/${a.id}`, "PATCH", { decision: "rejected" }, `Rejected ${a.name}`)}>Reject</button>
-                    <button disabled={busy} className={primary} onClick={() => run(`/api/coordinator/applications/${a.id}`, "PATCH", { decision: "approved" }, `Approved ${a.name}`)}>Approve</button>
+                    <button disabled={busy} className={outline} onClick={() => setDecide({ app: a, kind: "rejected" })}>Reject</button>
+                    <button disabled={busy} className={primary} onClick={() => setDecide({ app: a, kind: "approved" })}>Approve</button>
                   </>
                 ) : (
                   <span className={a.status === "approved" ? "badge-approved" : "badge-revision"}>{a.status}</span>
@@ -229,13 +237,85 @@ export default function CoordinatorPage() {
               {templates.map((t) => (
                 <li key={t.id} className="flex items-center justify-between py-3 gap-3">
                   <span className="text-sm">{t.title} <span className="text-muted-foreground">• due {date(t.deadline)}</span></span>
-                  <button disabled={busy} aria-label={`Delete ${t.title}`} onClick={() => run(`/api/coordinator/milestone-templates/${t.id}`, "DELETE", undefined, "Template deleted")}><Trash2 className="w-4 h-4" /></button>
+                  <button disabled={busy} aria-label={`Delete ${t.title}`} onClick={() => setTplToDelete({ id: t.id, title: t.title })}><Trash2 className="w-4 h-4" /></button>
                 </li>
               ))}
             </ul>
           </div>
         )}
       </section>
+
+      {decide && (
+        <ConfirmDialog
+          tone={decide.kind === "approved" ? "success" : "danger"}
+          title={decide.kind === "approved" ? `Approve ${decide.app.name}?` : `Reject ${decide.app.name}?`}
+          subtitle={`${decide.app.role === "teacher" ? "supervisor" : decide.app.role} • ${decide.app.email}`}
+          confirmLabel={decide.kind === "approved" ? "Yes, approve" : "Reject application"}
+          reason={
+            decide.kind === "rejected"
+              ? { label: "Reason (the applicant will see this)", placeholder: "For example: your registration number does not match our records.", required: true, maxLength: 500 }
+              : undefined
+          }
+          onConfirm={async (reason) => {
+            await run(
+              `/api/coordinator/applications/${decide.app.id}`,
+              "PATCH",
+              { decision: decide.kind, reason: reason || undefined },
+              decide.kind === "approved" ? `Approved ${decide.app.name}` : `Rejected ${decide.app.name}`
+            );
+          }}
+          onClose={() => setDecide(null)}
+        >
+          {decide.kind === "approved"
+            ? "They get full access to their dashboard straight away."
+            : "They will not get access to their dashboard. You can reopen the application later from the Users page."}
+        </ConfirmDialog>
+      )}
+
+      {cycleDialog === "advance" && (
+        <ConfirmDialog
+          tone="warning"
+          title={`Start "${phases[current + 1]?.label}"?`}
+          subtitle="This cannot be undone."
+          confirmLabel="Yes, move on"
+          onConfirm={async () => {
+            await cycleAction("advance");
+          }}
+          onClose={() => setCycleDialog("")}
+        >
+          {phaseNotes[cycle.phase] ?? "The cycle moves to the next phase."}
+        </ConfirmDialog>
+      )}
+
+      {cycleDialog === "end" && (
+        <ConfirmDialog
+          tone="danger"
+          title="End this cycle?"
+          subtitle="This cannot be undone."
+          confirmLabel="End cycle"
+          onConfirm={async () => {
+            await cycleAction("end");
+          }}
+          onClose={() => setCycleDialog("")}
+        >
+          The cycle closes for everyone, and nothing can be changed in it afterwards.
+        </ConfirmDialog>
+      )}
+
+      {tplToDelete && (
+        <ConfirmDialog
+          tone="danger"
+          title="Delete this template?"
+          subtitle={tplToDelete.title}
+          confirmLabel="Delete template"
+          onConfirm={async () => {
+            await run(`/api/coordinator/milestone-templates/${tplToDelete.id}`, "DELETE", undefined, "Template deleted");
+          }}
+          onClose={() => setTplToDelete(null)}
+        >
+          New projects will no longer get this milestone. Milestones that teams already have stay as they are.
+        </ConfirmDialog>
+      )}
     </div>
   );
 }
